@@ -1,0 +1,774 @@
+class_name Hud
+extends CanvasLayer
+## Claymorphism arayüz: lobi, oyun içi HUD, sonuç kartı. 1080 px genişlik tabanlı.
+
+signal play_pressed(mode: String)
+signal drop_pressed
+signal swap_pressed
+signal rotate_pressed
+signal rotate_axis_pressed(axis: String)
+signal aim_set(p: Vector2)
+signal fine_toggled(on: bool)
+signal mission_pressed(index: int)
+signal replay_pressed
+signal home_pressed
+
+const CREAM := Color("#FFFCF5")
+const CREAM_LIP := Color("#E0CCB0")
+const ORANGE := Color("#FF6D3B")
+const ORANGE_LIP := Color("#C83F16")
+const GOLD := Color("#FFCA3A")
+const GOLD_LIP := Color("#D39408")
+const TEAL := Color("#22C19E")
+const TEAL_LIP := Color("#10866C")
+const SKY := Color("#3DAEFF")
+const SKY_LIP := Color("#1674BD")
+const CORAL := Color("#FF5252")
+const CORAL_LIP := Color("#C22424")
+const LAVENDER := Color("#8C6EFF")
+const LAVENDER_LIP := Color("#5A3EC9")
+const INK := Color("#2B2420")
+const INK_SOFT := Color("#7A6A5E")
+var IC_SWAP := String.chr(0xe8d4)
+var IC_ROT := String.chr(0xe41a)
+var IC_AIM := String.chr(0xe55c)
+var IC_TURN := String.chr(0xe41a)      # rotate_right
+var IC_TIP := String.chr(0xe418)       # rotate_90_degrees_ccw
+var IC_SIDE := String.chr(0xeaab)      # rotate_90_degrees_cw
+var IC_TIMER := String.chr(0xe425)
+var IC_INF := String.chr(0xeb3d)
+var IC_GROUP := String.chr(0xe7ef)
+var IC_STAR := String.chr(0xe838)
+var IC_HEART := String.chr(0xe87d)
+var IC_LOCK := String.chr(0xe897)
+var IC_CHECK := String.chr(0xe5ca)
+var IC_PLAY := String.chr(0xe037)
+var IC_WARN := String.chr(0xe002)
+var IC_BOLT := String.chr(0xea0b)
+
+var f_black: FontFile
+var f_med: FontFile
+var f_slab: FontFile
+
+var menu: Control
+var play_hud: Control
+var result: Control
+var lbl_time: Label
+var lbl_time_cap: Label
+var lbl_height: Label
+var lbl_best: Label
+var next_view: SubViewport
+var next_holder: Node3D
+var next_svc: SubViewportContainer
+var next_icon: TextureRect
+var support_badge: PanelContainer
+var support_lbl: Label
+var result_height: Label
+var result_info: Label
+var result_photo: TextureRect
+var table_pad: TablePad
+var selected_mode := "ZAMAN_YARISI"
+var mode_buttons := {}
+var mode_desc: Label
+var record_lbl: Label
+var missions_panel: Control
+var missions_list: VBoxContainer
+var goal_badge: PanelContainer
+var goal_lbl: Label
+var alert_badge: PanelContainer
+var alert_lbl: Label
+var result_badge_lbl: Label
+var again_btn: Button
+
+
+func _ready() -> void:
+	f_black = load("res://assets/fonts/Rubik_800.ttf")
+	f_med = load("res://assets/fonts/Rubik_500.ttf")
+	f_slab = load("res://assets/fonts/Alfa_Slab_One.ttf")
+	var sym: FontFile = load("res://assets/fonts/MaterialSymbolsRounded.ttf")
+	for f in [f_black, f_med, f_slab]:
+		f.fallbacks = [sym]
+	var vig := ColorRect.new()
+	_full(vig)
+	var vm := ShaderMaterial.new()
+	vm.shader = load("res://shaders/vignette.gdshader")
+	vig.material = vm
+	add_child(vig)
+	_build_menu()
+	_build_play()
+	_build_result()
+	show_menu()
+
+
+# ------------------------------------------------------------------ style helpers
+func clay(bg: Color, lip: Color, radius := 44, lip_h := 10, shadow := 22) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(radius)
+	s.border_width_bottom = lip_h
+	s.border_color = lip
+	s.shadow_color = Color(lip.r * 0.5, lip.g * 0.4, lip.b * 0.3, 0.28)
+	s.shadow_size = shadow
+	s.shadow_offset = Vector2(0, 10)
+	s.anti_aliasing = true
+	s.corner_detail = 12
+	s.content_margin_left = 24
+	s.content_margin_right = 24
+	s.content_margin_top = 14
+	s.content_margin_bottom = 14 + lip_h
+	return s
+
+
+func label(text: String, size: int, color := INK, font: Font = null, align := HORIZONTAL_ALIGNMENT_CENTER) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = align
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", font if font else f_black)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+
+func clay_button(text: String, bg: Color, lip: Color, size: int, min_size: Vector2, fg := Color.WHITE, radius := 44) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = min_size
+	b.add_theme_font_override("font", f_black)
+	b.add_theme_font_size_override("font_size", size)
+	b.add_theme_color_override("font_color", fg)
+	b.add_theme_color_override("font_hover_color", fg)
+	b.add_theme_color_override("font_pressed_color", fg)
+	b.add_theme_color_override("font_focus_color", fg)
+	var n := clay(bg, lip, radius)
+	var h := clay(bg.lightened(0.05), lip, radius)
+	var p := clay(bg.darkened(0.04), lip, radius, 3, 8)
+	p.content_margin_top = 21
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", p)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.pivot_offset = min_size / 2
+	b.button_down.connect(func():
+		var tw := b.create_tween()
+		tw.tween_property(b, "scale", Vector2(0.985, 0.935), 0.06))
+	b.button_up.connect(func():
+		var tw := b.create_tween().set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(b, "scale", Vector2.ONE, 0.45))
+	return b
+
+
+func icon_button(glyph: String, caption: String, bg: Color, lip: Color) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 6)
+	var b := clay_button(glyph, bg, lip, 64, Vector2(132, 132), INK if bg == CREAM else Color.WHITE, 66)
+	b.add_theme_font_override("font", f_black)
+	v.add_child(b)
+	var c := label(caption, 30, INK, f_black)
+	c.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.85))
+	c.add_theme_constant_override("outline_size", 10)
+	v.add_child(c)
+	return v
+
+
+func _full(c: Control) -> void:
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+# ------------------------------------------------------------------ MENU
+func _build_menu() -> void:
+	menu = Control.new()
+	_full(menu)
+	add_child(menu)
+	# logo kartı
+	var logo := PanelContainer.new()
+	var ls := clay(CREAM, CREAM_LIP, 40, 14, 30)
+	ls.border_width_left = 8
+	ls.border_width_right = 8
+	ls.border_width_top = 8
+	ls.border_color = Color("#D23A2C")
+	ls.border_width_bottom = 18
+	logo.add_theme_stylebox_override("panel", ls)
+	logo.position = Vector2(90, 150)
+	logo.rotation_degrees = -4
+	logo.custom_minimum_size = Vector2(620, 0)
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", -10)
+	lv.add_child(label("· Türkiye'nin en sallantılı oyunu ·", 30, Color("#D23A2C"), f_med))
+	lv.add_child(label("DENGESİZ", 150, Color("#D23A2C"), f_slab))
+	var sub := label("KULE  SİMÜLATÖRÜ", 40, INK, f_black)
+	lv.add_child(sub)
+	logo.add_child(lv)
+	menu.add_child(logo)
+	# rekor rozeti
+	var rec := PanelContainer.new()
+	rec.add_theme_stylebox_override("panel", clay(GOLD, GOLD_LIP, 34, 8, 14))
+	rec.position = Vector2(640, 530)
+	rec.rotation_degrees = 5
+	record_lbl = label("REKOR 0.00 m", 40, INK)
+	rec.add_child(record_lbl)
+	menu.add_child(rec)
+	# mod kartları (alt)
+	var deck := PanelContainer.new()
+	deck.add_theme_stylebox_override("panel", clay(Color(1, 0.99, 0.96, 0.94), CREAM_LIP, 56, 14, 30))
+	deck.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	deck.offset_left = 40
+	deck.offset_right = -40
+	deck.offset_top = -860
+	deck.offset_bottom = -60
+	menu.add_child(deck)
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 22)
+	deck.add_child(dv)
+	dv.add_child(label("Mod Seç", 44, INK, f_black, HORIZONTAL_ALIGNMENT_LEFT))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 20)
+	grid.add_theme_constant_override("v_separation", 20)
+	dv.add_child(grid)
+	var modes := [["ZAMAN_YARISI", IC_TIMER + "  Zaman Yarışı", ORANGE, ORANGE_LIP], ["SONSUZ", IC_INF + "  Sonsuz Denge", TEAL, TEAL_LIP],
+		["DUELLO", IC_GROUP + "  2 Kişilik", SKY, SKY_LIP], ["GOREV", IC_STAR + "  Görevler", LAVENDER, LAVENDER_LIP],
+		["STRES", IC_BOLT + "  Stres", Color("#F2A20C"), Color("#B06F00")]]
+	for m in modes:
+		var b := clay_button(m[1], m[2], m[3], 38, Vector2(460, 120), Color.WHITE, 36)
+		var id: String = m[0]
+		b.pressed.connect(func(): _select_mode(id))
+		mode_buttons[id] = b
+		grid.add_child(b)
+	mode_desc = label("", 30, INK_SOFT, f_med, HORIZONTAL_ALIGNMENT_LEFT)
+	mode_desc.autowrap_mode = TextServer.AUTOWRAP_WORD
+	mode_desc.custom_minimum_size = Vector2(0, 80)
+	dv.add_child(mode_desc)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	dv.add_child(row)
+	var chips := VBoxContainer.new()
+	chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chips.add_child(_chip("Mekân: Mutfak", CREAM, CREAM_LIP))
+	chips.add_child(_chip("Masa: Sıcak Ceviz", CREAM, CREAM_LIP))
+	row.add_child(chips)
+	var play := clay_button("OYNA!", CORAL, CORAL_LIP, 72, Vector2(380, 164))
+	play.pressed.connect(func():
+		if selected_mode == "GOREV":
+			_open_missions()
+		else:
+			play_pressed.emit(selected_mode))
+	row.add_child(play)
+	_build_missions()
+	_select_mode("ZAMAN_YARISI")
+
+
+func _select_mode(id: String) -> void:
+	selected_mode = id
+	for k in mode_buttons:
+		var b: Button = mode_buttons[k]
+		var on: bool = k == id
+		b.modulate = Color.WHITE if on else Color(1, 1, 1, 0.55)
+		b.text = b.text.trim_suffix("  " + IC_CHECK)
+		if on:
+			b.text += "  " + IC_CHECK
+	mode_desc.text = Game.MODE_INFO[id]
+	if id == "GOREV":
+		_open_missions()
+
+
+func refresh_record() -> void:
+	record_lbl.text = "REKOR %.2f m" % Save.best("ZAMAN_YARISI")
+
+
+# ------------------------------------------------------------------ GÖREVLER
+func _build_missions() -> void:
+	missions_panel = Control.new()
+	_full(missions_panel)
+	missions_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	missions_panel.visible = false
+	add_child(missions_panel)
+	var dim := ColorRect.new()
+	dim.color = Color(0.18, 0.13, 0.1, 0.55)
+	_full(dim)
+	missions_panel.add_child(dim)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", clay(CREAM, CREAM_LIP, 56, 16, 40))
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.offset_left = -470
+	card.offset_right = 470
+	card.offset_top = -900
+	card.offset_bottom = 900
+	missions_panel.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 18)
+	card.add_child(v)
+	v.add_child(label(IC_STAR + "  GÖREVLER", 64, LAVENDER_LIP, f_black))
+	v.add_child(label("Her görev bir öncekini bitirince açılır.", 30, INK_SOFT, f_med))
+	missions_list = VBoxContainer.new()
+	missions_list.add_theme_constant_override("separation", 16)
+	missions_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(missions_list)
+	var back := clay_button("Geri", CREAM, CREAM_LIP, 40, Vector2(0, 110), INK)
+	back.pressed.connect(func():
+		missions_panel.visible = false
+		_select_mode("ZAMAN_YARISI"))
+	v.add_child(back)
+
+
+func _open_missions() -> void:
+	for c in missions_list.get_children():
+		c.queue_free()
+	var unlocked := true
+	for i in Game.MISSIONS.size():
+		var m: Dictionary = Game.MISSIONS[i]
+		var done := Save.mission_done(String(m["id"]))
+		var open := unlocked
+		unlocked = unlocked and done
+		var bg := TEAL if done else (LAVENDER if open else Color("#D9CFC2"))
+		var lip := TEAL_LIP if done else (LAVENDER_LIP if open else Color("#B5A897"))
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(0, 176)
+		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+			var sb := clay(bg, lip, 36, 9, 12)
+			sb.content_margin_left = 30
+			sb.content_margin_right = 30
+			b.add_theme_stylebox_override(st, sb)
+		b.disabled = not open
+		var h := HBoxContainer.new()
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_full(h)
+		h.offset_left = 30
+		h.offset_right = -30
+		h.add_theme_constant_override("separation", 24)
+		var icon := label(IC_CHECK if done else (IC_PLAY if open else IC_LOCK), 64, Color.WHITE if open else INK_SOFT, f_black)
+		icon.custom_minimum_size = Vector2(70, 0)
+		h.add_child(icon)
+		var tv := VBoxContainer.new()
+		tv.alignment = BoxContainer.ALIGNMENT_CENTER
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_theme_constant_override("separation", 0)
+		var fg := Color.WHITE if open else INK_SOFT
+		tv.add_child(label("%d. %s" % [i + 1, m["title"]], 42, fg, f_black, HORIZONTAL_ALIGNMENT_LEFT))
+		var d := label(String(m["desc"]) + "  ·  %d sn" % int(m["time"]), 27, fg, f_med, HORIZONTAL_ALIGNMENT_LEFT)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD
+		tv.add_child(d)
+		h.add_child(tv)
+		b.add_child(h)
+		var idx := i
+		b.pressed.connect(func():
+			missions_panel.visible = false
+			mission_pressed.emit(idx))
+		missions_list.add_child(b)
+	missions_panel.visible = true
+
+
+func _chip(t: String, bg: Color, lip: Color) -> Control:
+	var p := PanelContainer.new()
+	var s := clay(bg, lip, 30, 6, 8)
+	s.content_margin_top = 10
+	s.content_margin_bottom = 16
+	p.add_theme_stylebox_override("panel", s)
+	p.add_child(label(t, 32, INK, f_med, HORIZONTAL_ALIGNMENT_LEFT))
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_bottom", 10)
+	m.add_child(p)
+	return m
+
+
+# ------------------------------------------------------------------ PLAY HUD
+func _build_play() -> void:
+	play_hud = Control.new()
+	_full(play_hud)
+	add_child(play_hud)
+	# üst şerit
+	var top := HBoxContainer.new()
+	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top.offset_left = 36
+	top.offset_right = -36
+	top.offset_top = 70
+	top.offset_bottom = 290
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_hud.add_child(top)
+	# süre kartı
+	var tcard := PanelContainer.new()
+	tcard.add_theme_stylebox_override("panel", clay(CREAM, CREAM_LIP, 40, 10, 20))
+	tcard.custom_minimum_size = Vector2(168, 170)
+	var tv := VBoxContainer.new()
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	tv.add_theme_constant_override("separation", -8)
+	lbl_time = label("60", 74, INK)
+	lbl_time_cap = label("SÜRE", 26, INK_SOFT, f_black)
+	tv.add_child(lbl_time)
+	tv.add_child(lbl_time_cap)
+	tcard.add_child(tv)
+	top.add_child(tcard)
+	# yükseklik
+	var hv := VBoxContainer.new()
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hv.alignment = BoxContainer.ALIGNMENT_CENTER
+	hv.add_theme_constant_override("separation", -12)
+	lbl_height = label("0.00 m", 108, INK)
+	lbl_height.add_theme_color_override("font_outline_color", Color(1, 0.98, 0.93, 0.9))
+	lbl_height.add_theme_constant_override("outline_size", 18)
+	lbl_best = label("EN İYİ 3.27 m", 30, INK_SOFT, f_black)
+	lbl_best.add_theme_color_override("font_outline_color", Color(1, 0.98, 0.93, 0.9))
+	lbl_best.add_theme_constant_override("outline_size", 10)
+	hv.add_child(lbl_height)
+	hv.add_child(lbl_best)
+	top.add_child(hv)
+	# sıradaki
+	var ncard := PanelContainer.new()
+	ncard.add_theme_stylebox_override("panel", clay(CREAM, CREAM_LIP, 40, 10, 20))
+	ncard.custom_minimum_size = Vector2(168, 170)
+	var nv := VBoxContainer.new()
+	nv.alignment = BoxContainer.ALIGNMENT_CENTER
+	nv.add_theme_constant_override("separation", -4)
+	var svc := SubViewportContainer.new()
+	svc.custom_minimum_size = Vector2(110, 100)
+	svc.stretch = true
+	svc.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	next_view = SubViewport.new()
+	next_view.own_world_3d = true
+	next_view.transparent_bg = true
+	next_view.size = Vector2i(220, 200)
+	# WebGL2'de çoklu örneklemeli alt görüntü siyah çıkabiliyor: tarayıcıda kapalı
+	next_view.msaa_3d = Viewport.MSAA_DISABLED if OS.has_feature("web") else Viewport.MSAA_4X
+	svc.add_child(next_view)
+	_setup_next_world()
+	nv.add_child(svc)
+	next_svc = svc
+	# önceden çizilmiş simge (assets/ui/icons): her çizim modunda aynı görünür, canlı 3B'den hafif
+	next_icon = TextureRect.new()
+	next_icon.custom_minimum_size = Vector2(110, 100)
+	next_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	next_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	next_icon.visible = false
+	nv.add_child(next_icon)
+	nv.move_child(next_icon, 1)
+	nv.add_child(label("SIRADAKİ", 26, INK_SOFT, f_black))
+	ncard.add_child(nv)
+	top.add_child(ncard)
+	# destek rozeti
+	support_badge = PanelContainer.new()
+	support_badge.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	support_badge.position = Vector2(-170, 320)
+	support_badge.custom_minimum_size = Vector2(340, 0)
+	support_lbl = label("Sağlam Merkez", 32, Color.WHITE)
+	support_badge.add_child(support_lbl)
+	play_hud.add_child(support_badge)
+	set_support(0)
+	# mod hedefi / sıra rozeti
+	goal_badge = PanelContainer.new()
+	goal_badge.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	goal_badge.position = Vector2(-300, 418)
+	goal_badge.custom_minimum_size = Vector2(600, 0)
+	goal_lbl = label("", 34, Color.WHITE)
+	goal_badge.add_child(goal_lbl)
+	play_hud.add_child(goal_badge)
+	goal_badge.visible = false
+	# Stres modu uyarısı: büyük, kırmızı, ortada
+	alert_badge = PanelContainer.new()
+	alert_badge.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	alert_badge.position = Vector2(-360, 520)
+	alert_badge.custom_minimum_size = Vector2(720, 0)
+	_badge_style(alert_badge, CORAL, CORAL_LIP)
+	alert_lbl = label("", 50, Color.WHITE)
+	alert_badge.add_child(alert_lbl)
+	play_hud.add_child(alert_badge)
+	alert_badge.visible = false
+	# alt güverte
+	var bottom := HBoxContainer.new()
+	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom.offset_left = 40
+	bottom.offset_right = -40
+	bottom.offset_top = -300
+	bottom.offset_bottom = -70
+	bottom.alignment = BoxContainer.ALIGNMENT_END
+	bottom.add_theme_constant_override("separation", 22)
+	play_hud.add_child(bottom)
+	var swap := icon_button(IC_SWAP, "Değiştir", CREAM, CREAM_LIP)
+	(swap.get_child(0) as Button).pressed.connect(func(): swap_pressed.emit())
+	var fine := icon_button(IC_AIM, "Hassas", CREAM, CREAM_LIP)
+	var fb := fine.get_child(0) as Button
+	fb.toggle_mode = true
+	fb.toggled.connect(func(on): fine_toggled.emit(on))
+	for w in [swap, fine]:
+		bottom.add_child(w)
+	# döndürme güvertesi (Tetris mantığı, 90° adım): Çevir / Yatır / Yana
+	var rot_row := HBoxContainer.new()
+	rot_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	rot_row.offset_left = 40
+	rot_row.offset_top = -540
+	rot_row.offset_bottom = -320
+	rot_row.add_theme_constant_override("separation", 18)
+	play_hud.add_child(rot_row)
+	for r in [[IC_TURN, "Çevir", "Y", SKY, SKY_LIP], [IC_TIP, "Yatır", "X", TEAL, TEAL_LIP], [IC_SIDE, "Yana", "Z", LAVENDER, LAVENDER_LIP]]:
+		var w := icon_button(r[0], r[1], r[3], r[4])
+		var ax: String = r[2]
+		(w.get_child(0) as Button).pressed.connect(func(): rotate_axis_pressed.emit(ax))
+		rot_row.add_child(w)
+	# masa mini haritası: dokun/sürükle -> nişan doğrudan o noktaya
+	var pad_card := PanelContainer.new()
+	pad_card.add_theme_stylebox_override("panel", clay(CREAM, CREAM_LIP, 34, 8, 14))
+	pad_card.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	pad_card.offset_left = -360
+	pad_card.offset_right = -40
+	pad_card.offset_top = -560
+	pad_card.offset_bottom = -318
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 2)
+	table_pad = TablePad.new()
+	table_pad.custom_minimum_size = Vector2(290, 196)
+	table_pad.aim_set.connect(func(p): aim_set.emit(p))
+	pv.add_child(table_pad)
+	pv.add_child(label("MASA HARİTASI", 22, INK_SOFT, f_black))
+	pad_card.add_child(pv)
+	play_hud.add_child(pad_card)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_child(spacer)
+	var dropb := clay_button("BIRAK", ORANGE, ORANGE_LIP, 64, Vector2(300, 190), Color.WHITE, 60)
+	dropb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dropb.pressed.connect(func(): drop_pressed.emit())
+	bottom.add_child(dropb)
+
+
+func _setup_next_world() -> void:
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_CLEAR_COLOR
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(1, 0.97, 0.92)
+	e.ambient_light_energy = 0.8
+	e.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.environment = e
+	next_view.add_child(env)
+	var l := DirectionalLight3D.new()
+	l.rotation_degrees = Vector3(-45, -35, 0)
+	l.light_energy = 1.6
+	next_view.add_child(l)
+	var c := Camera3D.new()
+	c.fov = 30
+	c.position = Vector3(0, 0.22, 0.52)
+	c.look_at_from_position(c.position, Vector3(0, 0.06, 0))
+	next_view.add_child(c)
+	next_holder = Node3D.new()
+	next_view.add_child(next_holder)
+
+
+func set_next(id: String, live := false) -> void:
+	for ch in next_holder.get_children():
+		ch.queue_free()
+	if id == "":
+		return
+	var icon_path := "res://assets/ui/icons/%s.png" % id.to_lower()
+	if not live and ResourceLoader.exists(icon_path):
+		next_icon.texture = load(icon_path)
+		next_icon.visible = true
+		next_svc.visible = false
+		next_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
+	next_icon.visible = false
+	next_svc.visible = true
+	next_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var vis: Node3D = Catalog.scene(id).instantiate()
+	DMaterials.apply_tree(vis)
+	var aabb := Prop._visual_aabb(vis)
+	var s := 0.24 / maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
+	vis.scale = Vector3.ONE * s
+	vis.position = -aabb.get_center() * s + Vector3(0, 0.06, 0)
+	vis.rotation_degrees.y = -20
+	next_holder.add_child(vis)
+
+
+func set_time(t: float) -> void:
+	lbl_time.text = str(ceili(t))
+	lbl_time.add_theme_font_size_override("font_size", 74)
+	lbl_time.add_theme_color_override("font_color", CORAL_LIP if t <= (4.0 if lbl_time_cap.text == "SIRA" else 10.0) else INK)
+
+
+## Oyun başında moda göre HUD: süre kartı / can kartı / sıra kartı + hedef rozeti
+func setup_mode(mode: String, mission: Dictionary) -> void:
+	goal_badge.visible = false
+	alert_badge.visible = false
+	match mode:
+		"SONSUZ":
+			lbl_time_cap.text = "CAN"
+			set_lives(3)
+		"DUELLO":
+			lbl_time_cap.text = "SIRA"
+			set_turn(0)
+		"GOREV":
+			lbl_time_cap.text = "SÜRE"
+			set_goal("%s" % mission["desc"], false)
+		"STRES":
+			lbl_time_cap.text = "SÜRE"
+			set_goal(IC_BOLT + " Her 12 sn'de bir sürpriz!", false)
+		_:
+			lbl_time_cap.text = "SÜRE"
+
+
+func set_alert(text: String, active: bool) -> void:
+	alert_badge.visible = active and text != ""
+	alert_lbl.text = IC_WARN + "  " + text
+	alert_badge.pivot_offset = alert_badge.size * 0.5
+	alert_badge.rotation_degrees = -2.0 if text.ends_with("!") else 0.0
+
+
+func set_lives(n: int) -> void:
+	lbl_time.text = IC_HEART.repeat(maxi(n, 0)) if n > 0 else "0"
+	lbl_time.add_theme_font_size_override("font_size", 44 if n >= 3 else 56)
+	lbl_time.add_theme_color_override("font_color", CORAL)
+
+
+func set_turn(player: int) -> void:
+	var c: Array = [[ORANGE, ORANGE_LIP], [SKY, SKY_LIP]][player]
+	_badge_style(goal_badge, c[0], c[1])
+	goal_lbl.text = "%d. OYUNCUNUN SIRASI" % (player + 1)
+	goal_lbl.add_theme_color_override("font_color", Color.WHITE)
+	goal_badge.visible = true
+
+
+func set_goal(text: String, done: bool) -> void:
+	_badge_style(goal_badge, TEAL if done else CREAM, TEAL_LIP if done else CREAM_LIP)
+	goal_lbl.text = text
+	goal_lbl.add_theme_color_override("font_color", Color.WHITE if done else INK)
+	goal_badge.visible = true
+
+
+func _badge_style(b: PanelContainer, bg: Color, lip: Color) -> void:
+	var s := clay(bg, lip, 34, 7, 10)
+	s.content_margin_top = 10
+	s.content_margin_bottom = 17
+	s.content_margin_left = 24
+	s.content_margin_right = 24
+	b.add_theme_stylebox_override("panel", s)
+
+
+func set_height(h: float, best: float) -> void:
+	lbl_height.text = "%.2f m" % h
+	lbl_best.text = "EN İYİ %.2f m" % best
+
+
+func set_support(q: int) -> void:
+	var cols := [[TEAL, TEAL_LIP, "Sağlam Merkez"], [GOLD, GOLD_LIP, "Kenara Yakın"], [CORAL, CORAL_LIP, "Düşme Tehlikesi!"]]
+	var c: Array = cols[q]
+	var s := clay(c[0], c[1], 34, 7, 10)
+	s.content_margin_top = 8
+	s.content_margin_bottom = 15
+	support_badge.add_theme_stylebox_override("panel", s)
+	support_lbl.text = c[2]
+	support_lbl.add_theme_color_override("font_color", INK if q == 1 else Color.WHITE)
+
+
+# ------------------------------------------------------------------ RESULT
+func _build_result() -> void:
+	result = Control.new()
+	_full(result)
+	add_child(result)
+	var dim := ColorRect.new()
+	dim.color = Color(0.95, 0.9, 0.82, 0.55)
+	_full(dim)
+	result.add_child(dim)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", clay(CREAM, CREAM_LIP, 56, 16, 40))
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.offset_left = -440
+	card.offset_right = 440
+	card.offset_top = -820
+	card.offset_bottom = 560
+	result.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	card.add_child(v)
+	var hh := HBoxContainer.new()
+	result_height = label("0.00 m", 120, INK, f_black, HORIZONTAL_ALIGNMENT_LEFT)
+	hh.add_child(result_height)
+	var badge := PanelContainer.new()
+	badge.add_theme_stylebox_override("panel", clay(GOLD, GOLD_LIP, 30, 6, 8))
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	result_badge_lbl = label("Kalfa", 36, INK)
+	badge.add_child(result_badge_lbl)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hh.add_child(sp)
+	hh.add_child(badge)
+	v.add_child(hh)
+	result_info = label("", 32, INK_SOFT, f_med, HORIZONTAL_ALIGNMENT_LEFT)
+	result_info.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(result_info)
+	var frame := PanelContainer.new()
+	var fs := StyleBoxFlat.new()
+	fs.bg_color = Color(0.2, 0.17, 0.15)
+	fs.set_corner_radius_all(36)
+	fs.content_margin_left = 10
+	fs.content_margin_right = 10
+	fs.content_margin_top = 10
+	fs.content_margin_bottom = 10
+	frame.add_theme_stylebox_override("panel", fs)
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	result_photo = TextureRect.new()
+	result_photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	result_photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	result_photo.custom_minimum_size = Vector2(0, 820)
+	frame.add_child(result_photo)
+	v.add_child(frame)
+	var stamp := label("DENGESİZ · KULE SİMÜLATÖRÜ · " + Time.get_date_string_from_system().replace("-", "."), 24, INK_SOFT, f_black, HORIZONTAL_ALIGNMENT_LEFT)
+	v.add_child(stamp)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	var share := clay_button("Paylaş", INK, Color("#120E0C"), 44, Vector2(390, 130), Color.WHITE)
+	var again := clay_button("Tekrar Oyna", CORAL, CORAL_LIP, 44, Vector2(390, 130), Color.WHITE)
+	again.pressed.connect(func(): replay_pressed.emit())
+	again_btn = again
+	row.add_child(share)
+	row.add_child(again)
+	v.add_child(row)
+	var home := Button.new()
+	home.text = "Ana Menüye Dön"
+	home.flat = true
+	home.add_theme_font_override("font", f_black)
+	home.add_theme_font_size_override("font_size", 32)
+	home.add_theme_color_override("font_color", INK_SOFT)
+	home.pressed.connect(func(): home_pressed.emit())
+	v.add_child(home)
+
+
+func rank_for(h: float) -> String:
+	if h >= 3.0: return "Denge Ustası"
+	if h >= 2.2: return "Baş Dengeci"
+	if h >= 1.5: return "Usta"
+	if h >= 0.8: return "Kalfa"
+	return "Çırak"
+
+
+func show_result(r: Dictionary, photo: Texture2D) -> void:
+	menu.visible = false
+	play_hud.visible = false
+	result.visible = true
+	var head: String = r.get("headline", "%.2f m" % r["height"])
+	result_height.text = head
+	result_height.add_theme_font_size_override("font_size", 120 if head.length() <= 8 else 74)
+	var col := INK
+	if r.get("mode", "") == "GOREV":
+		col = TEAL_LIP if r.get("ok", false) else CORAL_LIP
+	elif r.get("mode", "") == "DUELLO":
+		col = [ORANGE_LIP, SKY_LIP][int(r.get("winner", 0))]
+	result_height.add_theme_color_override("font_color", col)
+	result_info.text = r.get("info", "")
+	result_badge_lbl.text = r.get("badge", rank_for(r["height"]))
+	var next_mission: bool = r.get("mode", "") == "GOREV" and r.get("ok", false) and int(r.get("mission", 0)) + 1 < Game.MISSIONS.size()
+	again_btn.text = "Sıradaki Görev" if next_mission else ("Rövanş" if r.get("mode", "") == "DUELLO" else "Tekrar Oyna")
+	result_photo.texture = photo
+
+
+func show_menu() -> void:
+	refresh_record()
+	menu.visible = true
+	play_hud.visible = false
+	result.visible = false
+
+
+func show_play() -> void:
+	menu.visible = false
+	play_hud.visible = true
+	result.visible = false

@@ -1,0 +1,11 @@
+# Godot
+game/.godot/
+*.translation
+export_credentials.cfg
+
+# Derlenen çıktılar (APK, web paketi)
+build/
+
+# Blender geçici dosyaları
+*.blend1
+__pycache__/
