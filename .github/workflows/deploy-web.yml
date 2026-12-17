@@ -1,0 +1,58 @@
+name: Web sürümünü Netlify'a yayınla
+
+# main dalına her gönderimde oyunu Web için derler ve Netlify'a yayınlar.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netlify-web
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.8-stable"
+  # Netlify sitesi: dengesiz-kule (kimlik bilgisi değildir, herkese açık olabilir)
+  NETLIFY_SITE_ID: "4fcfd468-7ee2-44a9-a33b-0643388eaa6d"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Godot ve dışa aktarma şablonlarını indir
+        run: |
+          set -e
+          BASE="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}"
+          curl -fsSL -o godot.zip "${BASE}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo install -m 0755 Godot_v${GODOT_VERSION}_linux.x86_64 /usr/local/bin/godot
+          curl -fsSL -o templates.tpz "${BASE}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          TDIR="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$TDIR"
+          unzip -q -j -o templates.tpz 'templates/*' -d "$TDIR"
+
+      - name: Oyunu Web için derle
+        run: |
+          set -e
+          godot --headless --path game --import || true
+          mkdir -p build/web
+          godot --headless --path game --export-release "Web" ../build/web/index.html
+          cp web_deploy/_headers web_deploy/netlify.toml build/web/
+          ls -la build/web
+
+      - name: Netlify'a yayınla
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$NETLIFY_AUTH_TOKEN" ]; then
+            echo "NETLIFY_AUTH_TOKEN sırrı tanımlı değil; yayınlama atlandı."
+            echo "Repo ayarlarında Settings > Secrets and variables > Actions altına ekleyin." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          npx -y netlify-cli@17 deploy --dir=build/web --prod --site "$NETLIFY_SITE_ID" --auth "$NETLIFY_AUTH_TOKEN" --message "GitHub ${GITHUB_SHA::7}"

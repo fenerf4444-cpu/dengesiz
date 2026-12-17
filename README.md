@@ -64,7 +64,17 @@ Bu yüzden ekran görüntüleri aynı sahne, ışık ve malzemelerle `--renderin
 Mobile renderer'da olmayan hiçbir efekt (SSAO, SSR, SDFGI) kullanılmıyor; telefonda görüntü aynı ışık modelini kullanır,
 ama son kontrol gerçek bir telefonda yapılmalı.
 
-## Web (Netlify)
+## Otomatik yayın (GitHub → Netlify)
+`main` dalına her gönderimde `.github/workflows/deploy-web.yml` oyunu Web için derler ve
+https://dengesiz-kule.netlify.app adresine yayınlar.
+
+Bir kere kurulum gerekir:
+1. Netlify'da kişisel erişim anahtarı oluşturun: app.netlify.com/user/applications → Personal access tokens.
+2. GitHub'da bu deponun Settings → Secrets and variables → Actions bölümüne `NETLIFY_AUTH_TOKEN` adıyla ekleyin.
+
+Web için dışa aktarma ayarları (`_headers`, `netlify.toml`) `web_deploy/` klasöründe tutulur.
+
+## Web (Netlify) — elle yayın
 Web sürümü Godot "Web" ön ayarıyla (tek iş parçacıklı, WebGL2 / Compatibility çizici) üretilir:
 ```
 godot --headless --path game --export-release "Web" ../build/web/index.html

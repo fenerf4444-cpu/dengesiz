@@ -1,0 +1,14 @@
+# Dengesiz — Godot 4.8 web sürümü (tek iş parçacıklı, WebGL2). Derleme gerekmez: klasör olduğu gibi yayınlanır.
+[build]
+  publish = "."
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cross-Origin-Opener-Policy = "same-origin"
+    Cross-Origin-Embedder-Policy = "require-corp"
+
+[[headers]]
+  for = "/*.wasm"
+  [headers.values]
+    Content-Type = "application/wasm"
