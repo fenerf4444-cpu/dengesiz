@@ -355,5 +355,230 @@ def main():
     print("sounds done:", len(os.listdir(OUT)))
 
 
+# ------------------------------------------------------------------ gerçekçilik paketi (2. sürüm)
+LID_F = [640, 1515, 2710, 3980, 5600]
+
+
+def fit(x, n):
+    """örnek sayısını tam n'ye getir (kayan nokta yuvarlama farklarına karşı)"""
+    if len(x) >= n:
+        return x[:n]
+    return np.concatenate([x, np.zeros(n - len(x))])
+
+
+def _lid_hit(n_len, amp, bright=7000, damp=1.0):
+    m = modes([f * rng.uniform(0.997, 1.003) for f in LID_F], [x * damp for x in [0.55, 0.38, 0.24, 0.15, 0.09]], [1, 0.75, 0.55, 0.35, 0.2], n_len / SR, beat=True)
+    ex = exciter(n_len / SR, bright, 0.0008)
+    return (fit(m, n_len) / (np.max(np.abs(m)) + 1e-9) + fit(ex, n_len) / (np.max(np.abs(ex)) + 1e-9) * 0.45) * amp
+
+
+def lid_wobble(dur=2.6):
+    """Euler diski: kenarı üstünde dönen kapak; vuruş hızı artar, şiddeti azalır, sonunda sesle oturur"""
+    n = int(SR * dur)
+    out = np.zeros(n)
+    t = 0.0
+    end = dur - 0.35
+    while t < end:
+        k = t / end
+        rate = 7.0 + 70.0 * k ** 2.2
+        amp = (1.0 - 0.75 * k) * rng.uniform(0.8, 1.0)
+        pos = int(t * SR)
+        # masaya değen kenar titreşimi söndürür: vuruşlar kısa, giderek sıklaşır
+        h = _lid_hit(n - pos, amp, 5000 + 4000 * (1 - k), 0.12 + 0.1 * (1 - k))
+        out[pos:] += h[: n - pos] * 0.6
+        t += 1.0 / rate
+    # son oturma: kısa sert tıkırtı dizisi
+    pos = int(end * SR)
+    for j in range(5):
+        h = _lid_hit(n - pos, 0.35 * (1 - j / 5), 9000)
+        out[pos:] += h[: n - pos]
+        pos += int(SR * rng.uniform(0.008, 0.02))
+    t_ = np.arange(n) / SR
+    return attack(out * np.minimum(1, (dur - t_) / 0.25))
+
+
+def lid_clang():
+    n = int(SR * 1.6)
+    x = _lid_hit(n, 1.0, 9000)
+    # kapak sekip ikinci kez çarpar
+    off = int(SR * rng.uniform(0.11, 0.18))
+    x[off:] += _lid_hit(n - off, 0.45, 7000)
+    return attack(x)
+
+
+def lid_rattle():
+    """tencere sarsılınca kapağın yerinde tıkırdaması"""
+    n = int(SR * 0.7)
+    out = np.zeros(n)
+    pos = 0
+    for j in range(rng.integers(3, 6)):
+        h = _lid_hit(n - pos, 0.9 * (0.7 ** j), 8000)
+        out[pos:] += h[: n - pos]
+        pos += int(SR * rng.uniform(0.03, 0.07))
+        if pos >= n:
+            break
+    return attack(out)
+
+
+def floor_thud():
+    """ahşap zemine düşüş: geniş, tok, hafif oda boşluğu"""
+    f = [62 * rng.uniform(0.9, 1.1), 141, 268, 520]
+    body = modes(f, [0.16, 0.09, 0.05, 0.03], [1, 0.55, 0.3, 0.15], 0.7)
+    ex = exciter(0.7, 1400, 0.003)
+    x = body / np.max(np.abs(body)) + fit(ex, len(body)) / np.max(np.abs(ex)) * 0.55
+    return attack(x)
+
+
+def clicks(n_hits, span, freqs, decays, bright, dur=0.5, decay_amp=0.75):
+    n = int(SR * dur)
+    out = np.zeros(n)
+    for j in range(n_hits):
+        pos = int(SR * rng.uniform(0, span))
+        f = [x * rng.uniform(0.85, 1.2) for x in freqs]
+        m = modes(f, decays, [1, 0.6, 0.35][: len(f)], (n - pos) / SR, beat=False)
+        ex = exciter((n - pos) / SR, bright, 0.0005)
+        out[pos:] += (fit(m, n - pos) / (np.max(np.abs(m)) + 1e-9) + fit(ex, n - pos) / (np.max(np.abs(ex)) + 1e-9) * 0.6) * rng.uniform(0.4, 1.0) * decay_amp ** j
+    return attack(out)
+
+
+def spray_rattle():
+    """sprey kutusundaki karıştırma bilyesi: 'çıt-çıt'"""
+    n = int(SR * 0.45)
+    out = np.zeros(n)
+    pos = 0
+    for j in range(rng.integers(2, 4)):
+        m = modes([3700 * rng.uniform(0.95, 1.05), 5900, 890], [0.03, 0.02, 0.06], [1, 0.5, 0.35], (n - pos) / SR, beat=False)
+        ex = exciter((n - pos) / SR, 10000, 0.0004)
+        out[pos:] += (fit(m, n - pos) / np.max(np.abs(m)) + fit(ex, n - pos) / np.max(np.abs(ex)) * 0.7) * (0.8 ** j)
+        pos += int(SR * rng.uniform(0.05, 0.09))
+        if pos >= n:
+            break
+    return attack(out)
+
+
+def drill_whirr(dur=0.55):
+    """şarjlı matkap tetiği: motor kalkar ve durur"""
+    n = int(SR * dur)
+    t = np.arange(n) / SR
+    up = np.minimum(t / 0.12, 1.0)
+    down = np.clip((dur - t) / 0.2, 0, 1)
+    f = 90 + 330 * up * down
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    saw = 2 * ((ph / (2 * np.pi)) % 1.0) - 1
+    gear = svf_bp(rng.standard_normal(n), 2400, 2.0) * 0.25
+    x = onepole_lp(saw, 2500) * 0.8 + np.sin(ph * 3) * 0.25 + gear * (0.5 + 0.5 * np.sin(ph * 7))
+    return x * np.minimum(t / 0.01, 1) * np.minimum(1, (dur - t) / 0.05)
+
+
+def ball_bounce():
+    """basket topu: içi hava dolu kabuk -> tok 'bom' + perdesi düşen çınlama"""
+    dur = 0.6
+    n = int(SR * dur)
+    t = np.arange(n) / SR
+    f0 = 155 * rng.uniform(0.95, 1.05)
+    f = f0 * (1 + 0.35 * np.exp(-t / 0.02))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = np.sin(ph) * np.exp(-t / 0.12)
+    x += np.sin(ph * 2.73) * np.exp(-t / 0.06) * 0.35
+    x += fit(exciter(dur, 1800, 0.003), n) * 3.0
+    return attack(x)
+
+
+def sand_hiss():
+    n = int(SR * 0.6)
+    t = np.arange(n) / SR
+    x = svf_bp(rng.standard_normal(n), 5200, 0.8) * np.exp(-t / 0.18) * (0.6 + 0.4 * rng.random(n))
+    return x * np.minimum(t / 0.01, 1)
+
+
+def _seamless(x, fade=0.12):
+    """döngü için uçları çapraz geçişle birleştir"""
+    k = int(SR * fade)
+    head = x[:k].copy()
+    tail = x[-k:].copy()
+    w = np.linspace(0, 1, k)
+    y = x[:-k].copy()
+    y[:k] = tail * (1 - w) + head * w
+    return y
+
+
+def roll_loop(kind, dur=2.0):
+    """yuvarlanma: temas gürültüsü + yüzey pürüzlerinden gelen granüler tıkırtı"""
+    n = int(SR * dur)
+    fc, q, grain, low = {"glass": (2600, 1.5, 0.9, 0.3), "wood": (700, 1.0, 0.6, 0.8), "rubber": (260, 0.8, 0.2, 1.0)}[kind]
+    base = svf_bp(rng.standard_normal(n), fc, q)
+    rum = onepole_lp(rng.standard_normal(n), 180) * 6.0 * low
+    g = np.zeros(n)
+    idx = rng.integers(0, n, int(dur * 140))
+    g[idx] = rng.uniform(-1, 1, len(idx))
+    g = svf_bp(g, fc * 1.8, 3.0) * 4.0 * grain
+    x = base + rum + g
+    return _seamless(x / np.max(np.abs(x)))
+
+
+def scrape_loop(dur=2.0):
+    """kayma/sürtünme: bant geçiren gürültü, düzensiz yapış-kay (stick-slip) titreşimiyle"""
+    n = int(SR * dur)
+    t = np.arange(n) / SR
+    x = svf_bp(rng.standard_normal(n), 1900, 1.1)
+    sl = 0.65 + 0.35 * np.sin(2 * np.pi * 23 * t + 2 * np.sin(2 * np.pi * 3.1 * t))
+    x = x * sl + svf_bp(rng.standard_normal(n), 420, 1.5) * 0.6
+    return _seamless(x / np.max(np.abs(x)))
+
+
+def bell_ding():
+    """masa saatine çarpınca çanlar tek kez, hafifçe tınlar (alarm değil)"""
+    n = int(SR * 1.2)
+    out = np.zeros(n)
+    for k, b in enumerate([[2350, 4910, 6780], [2620, 5480, 7400]]):
+        m = modes([f * rng.uniform(0.997, 1.003) for f in b], [0.45, 0.22, 0.1], [1, 0.45, 0.25], 1.2)
+        off = int(SR * (0.0 if k == 0 else rng.uniform(0.02, 0.05)))
+        out[off:] += fit(m, n - off) * (1.0 if k == 0 else rng.uniform(0.3, 0.6))
+    return attack(out)
+
+
+def perfect_chime(step):
+    """kusursuz yerleştirme: yükselen iki notalı yumuşak çan (seri arttıkça perde yükselir)"""
+    base = 660 * 2 ** (step / 12)
+    n = int(SR * 0.9)
+    t = np.arange(n) / SR
+    out = np.zeros(n)
+    for j, f in enumerate([base, base * 1.5]):
+        off = int(SR * 0.07 * j)
+        tt = t[: n - off]
+        tone = (np.sin(2 * np.pi * f * tt) + 0.3 * np.sin(2 * np.pi * f * 2.01 * tt) + 0.12 * np.sin(2 * np.pi * f * 3.02 * tt))
+        out[off:] += tone * np.exp(-tt / 0.28) * np.minimum(tt / 0.004, 1)
+    return out
+
+
+def extra():
+    for i in range(2):
+        write_wav(f"bell_ding_{i}", bell_ding())
+    for k, st in enumerate([0, 2, 4, 5, 7, 9, 11, 12]):
+        write_wav(f"perfect_{k}", perfect_chime(st))
+    write_wav("lid_wobble", lid_wobble())
+    for i in range(2):
+        write_wav(f"lid_clang_{i}", lid_clang())
+        write_wav(f"lid_rattle_{i}", lid_rattle())
+    for i in range(3):
+        write_wav(f"floor_thud_{i}", floor_thud())
+    for i in range(2):
+        write_wav(f"spray_rattle_{i}", spray_rattle())
+        write_wav(f"pencil_rattle_{i}", clicks(9, 0.16, [1150, 2300], [0.025, 0.015], 7000, 0.45))
+        write_wav(f"tool_rattle_{i}", clicks(8, 0.2, [1600, 3300, 5200], [0.12, 0.07, 0.04], 8000, 0.6))
+        write_wav(f"sugar_rattle_{i}", clicks(7, 0.13, [2900, 6100], [0.02, 0.012], 9000, 0.35))
+        write_wav(f"ball_bounce_{i}", ball_bounce())
+        write_wav(f"glass_tink_{i}", clicks(1, 0.0, [3150, 6200, 9400], [0.35, 0.2, 0.1], 11000, 0.9))
+    write_wav("staple_click", clicks(2, 0.02, [2800, 5100], [0.03, 0.02], 10000, 0.25))
+    write_wav("drill_whirr", drill_whirr())
+    write_wav("sand_hiss", sand_hiss())
+    write_wav("roll_glass", roll_loop("glass"))
+    write_wav("roll_wood", roll_loop("wood"))
+    write_wav("roll_rubber", roll_loop("rubber"))
+    write_wav("scrape_loop", scrape_loop())
+    print("extra sounds done")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    extra() if "extra" in sys.argv else main()

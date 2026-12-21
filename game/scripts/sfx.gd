@@ -82,7 +82,7 @@ func stream(name: String) -> AudioStream:
 		var path := "res://assets/sounds/%s.wav" % name
 		_streams[name] = load(path) if ResourceLoader.exists(path) else null
 		var w := _streams[name] as AudioStreamWAV
-		if w and name in ["music_loop", "spin_hum"]:
+		if w and (name in ["music_loop", "spin_hum", "scrape_loop"] or name.begins_with("roll_")):
 			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			w.loop_end = w.data.size() / (4 if w.stereo else 2)
 	return _streams[name]
@@ -105,23 +105,38 @@ func _play(name: String, pos: Vector3, db: float, pitch: float) -> void:
 	p.play()
 
 
-## Darbe: hız (m/s), kütle (kg), malzeme. Sert darbe -> "hard" örnek, daha parlak & yüksek.
-func impact(material: String, speed: float, mass: float, pos: Vector3, key: int, on_table := false) -> void:
+## Darbe: hız (m/s), kütle (kg), malzeme, çarpılan yüzey (TABLE, FLOOR ya da diğer eşyanın malzemesi).
+## Sert darbe -> "hard" örnek, daha parlak & yüksek. Yumuşak yüzey (peluş, lastik) sesi boğar.
+func impact(material: String, speed: float, mass: float, pos: Vector3, key: int, surface := "TABLE") -> void:
 	var now := Time.get_ticks_msec()
 	if _recent.get(key, 0) > now - 70:
 		return
 	_recent[key] = now
-	var hard := speed > 1.4
+	var soft: float = Prop.HARDNESS.get(surface, 1.0)
+	var eff := speed * lerpf(0.35, 1.0, soft)
+	var hard := eff > 1.4
 	var v := randi() % 3
 	var name := "hit_%s_%s_%d" % [material.to_lower(), "hard" if hard else "soft", v]
 	if material == "SQUEAK":
 		name = "squeak"
-	var db := clampf(linear_to_db(clampf(speed / 3.0, 0.03, 1.4)), -34.0, 3.0)
+	elif material == "BALL":
+		name = "ball_bounce_%d" % (v % 2)
+	elif material in ["GLASS", "CERAMIC"] and surface in ["GLASS", "CERAMIC"] and speed < 1.5:
+		# cam cama / porselene hafifçe değerse ince "tın"
+		name = "glass_tink_%d" % (v % 2)
+	var db := clampf(linear_to_db(clampf(eff / 3.0, 0.03, 1.4)), -34.0, 3.0)
+	if surface == "PLUSH":
+		db -= 9.0   # peluşa düşen her şey boğuk
 	# ağır nesne daha pes, hafif nesne daha tiz (boyut ~ kütle^(1/3))
 	var pitch := clampf(pow(0.4 / maxf(mass, 0.02), 0.11) * randf_range(0.95, 1.05), 0.6, 1.6)
 	_play(name, pos, db, pitch)
-	if on_table and speed > 0.5:
+	if material == "PLUSH":
+		return
+	if surface == "TABLE" and speed > 0.5:
 		_play("table_%s" % table_kind.to_lower(), pos, db - 6.0 + clampf(mass, 0.0, 3.0) * 2.0, randf_range(0.94, 1.04) * clampf(pow(1.0 / maxf(mass, 0.1), 0.05), 0.85, 1.15))
+	elif surface == "FLOOR" and speed > 0.4:
+		# zemin: ağır eşya daha tok ve gür
+		_play("floor_thud_%d" % (randi() % 3), pos, db - 3.0 + clampf(mass, 0.0, 3.0) * 2.5, randf_range(0.92, 1.05) * clampf(pow(0.5 / maxf(mass, 0.05), 0.08), 0.8, 1.25))
 
 
 func shatter(material: String, pos: Vector3) -> void:

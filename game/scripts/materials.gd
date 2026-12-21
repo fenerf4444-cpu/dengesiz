@@ -10,6 +10,12 @@ const CLEARCOAT := ["porcelain", "enamel_red", "enamel_white", "mug_print", "sau
 	"rocket_white", "duck_yellow", "duck_beak", "top_red", "top_yel", "top_blue", "radio_shell", "truck_cab"]
 
 
+## Fırçalanmış metal (tencere, teneke): dönüş yönünde uzayan parlama
+const BRUSHED := ["steel", "steel_dark", "tin"]
+## Vernikli/laminasyonlu yüzeyler: ince parlak üst katman
+const VARNISH := {"wood_walnut": 0.35, "wood_beech": 0.2, "book_cover": 0.3, "book_spine": 0.25, "cargo_wood": 0.2}
+
+
 static func glass() -> ShaderMaterial:
 	if _glass == null:
 		_glass = ShaderMaterial.new()
@@ -79,6 +85,26 @@ static func tune(m: Material) -> Material:
 		sm.rim_tint = 0.75
 		sm.backlight_enabled = true
 		sm.backlight = Color(0.12, 0.08, 0.06)
+		out = sm
+	elif key in BRUSHED:
+		sm = sm.duplicate()
+		sm.anisotropy_enabled = true
+		sm.anisotropy = 0.55
+		sm.roughness = maxf(sm.roughness, 0.26)
+		out = sm
+	elif VARNISH.has(key):
+		sm = sm.duplicate()
+		sm.clearcoat_enabled = true
+		sm.clearcoat = VARNISH[key]
+		sm.clearcoat_roughness = 0.22
+		out = sm
+	elif key == "rubber":
+		# kauçuk: mat ama kenarlarda hafif ipeksi parlama
+		sm = sm.duplicate()
+		sm.roughness = 0.82
+		sm.rim_enabled = true
+		sm.rim = 0.18
+		sm.rim_tint = 0.3
 		out = sm
 	elif key in CLEARCOAT:
 		sm = sm.duplicate()

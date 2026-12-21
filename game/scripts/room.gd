@@ -8,6 +8,7 @@ var env_id := "MUTFAK"
 var table_style := "CEVIZ_MASA"
 var table_half := Vector2(0.31, 0.23)   # üst tabla yarı genişlik/derinlik
 var table_body: StaticBody3D
+var floor_body: StaticBody3D
 var world_env: WorldEnvironment
 
 const ENVS := {
@@ -303,8 +304,14 @@ func _table() -> void:
 	var wb := WorldBoundaryShape3D.new()
 	fcs.shape = wb
 	fl.position.y = -0.775
+	fl.name = "Floor"
+	var fpm := PhysicsMaterial.new()
+	fpm.friction = 0.6
+	fpm.bounce = 0.12
+	fl.physics_material_override = fpm
 	fl.add_child(fcs)
 	add_child(fl)
+	floor_body = fl
 	# dolap üstü çıkartmalar
 	var st := _paper_mat("sticker_logo", 0.6, true)
 	var q := _quad(Vector2(0.12, 0.09), Vector3(-0.2, -0.2, td / 2 - 0.023), st, deg_to_rad(4))

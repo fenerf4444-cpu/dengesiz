@@ -27,12 +27,28 @@ static func run(m: Node, args: Dictionary) -> void:
 			await _movie(game, hud)
 			m.get_tree().quit()
 			return
+		"realmovie":
+			await _realmovie(game, hud)
+			m.get_tree().quit()
+			return
 		"funcs":
 			await _funcs(game, hud)
 			m.get_tree().quit()
 			return
 		"modetest":
 			await _modetest(game, hud)
+			m.get_tree().quit()
+			return
+		"lidtest":
+			await PhysLab.lidtest(game)
+			m.get_tree().quit()
+			return
+		"realtest":
+			await PhysLab.realism(game)
+			m.get_tree().quit()
+			return
+		"jittertest":
+			await PhysLab.run(game, String(args.get("ids", "")))
 			m.get_tree().quit()
 			return
 		"stresstest":
@@ -378,7 +394,7 @@ static func _funcs(game: Game, hud: Hud) -> void:
 	await _wait(game, 0.3)
 	tr.linear_velocity = Vector3(-0.45, 0, 0)
 	await _wait(game, 1.5)
-	# 4) masa saati radyonun üstüne düşer -> çalar ve titreyerek yürür
+	# 4) masa saati radyonun üstüne düşer -> çanları bir kez tınlar (yerinden yürümez)
 	var clk := game.place_static("MASA_SAATI", Vector3(0.1, 0.42, -0.15), Vector3(0, -15, 0))
 	clk.linear_velocity = Vector3(0, -0.7, 0)
 	await _wait(game, 2.0)
@@ -405,6 +421,71 @@ static func _funcs(game: Game, hud: Hud) -> void:
 	if main.shot_args.has("dbg"):
 		for p: Prop in game.props:
 			print("END ", p.id, " ", p.global_position, " up=", p.global_basis.y.y)
+
+
+## Gerçekçilik videosu: cam yerde kırılır, kapak düşüp döne döne oturur, bilye yuvarlanır, kusursuz seri
+static func _realmovie(game: Game, hud: Hud) -> void:
+	game.perfect.connect(func(n: int, b: String): print("EV perfect ", n, " ", b))
+	game.shattered.connect(func(id: String, pos: Vector3): print("EV shatter ", id, " y=", pos.y))
+	game.clear_props()
+	game.cam_offset_y = 0.0
+	Sfx.set_room("MUTFAK")
+	Sfx.music(true)
+	await _hud_play(game, hud, 47, "KUPA_BARDAK", "KITAP")
+	game.held.visible = false
+	game._ghost.visible = false
+	game.place_static("KLASOR", Vector3(-0.02, 0.005, -0.04), Vector3(0, 4, 0))
+	game.place_static("SPREY_BOYA", Vector3(0.24, 0.005, -0.15))
+	game.place_static("KALEMLIK", Vector3(-0.25, 0.005, -0.15))
+	await _wait(game, 0.8)
+	# 1) tencere masaya düşer -> kapak tıngırdar
+	var pot := game.place_static("CELIK_TENCERE", Vector3(0.08, 0.12, 0.02), Vector3(0, 20, 0))
+	pot.linear_velocity = Vector3(0, -0.8, 0)
+	await _wait(game, 1.2)
+	# devrilir -> kapak ağız yönünde kayar, kenarı üstünde döne döne oturur
+	pot.global_transform = Transform3D(Basis.from_euler(Vector3(0, 0, deg_to_rad(68))), pot.global_position + Vector3(0, 0.07, 0))
+	pot.linear_velocity = Vector3.ZERO
+	pot.angular_velocity = Vector3(0, 0, 1.5)
+	await _wait(game, 2.6)
+	print("EV kapak_dustu=", not pot.lid_on if is_instance_valid(pot) else "tencere_dustu", " extras=", game.extras.size(),
+		" tencere=", pot.global_position if is_instance_valid(pot) else Vector3.ZERO, " kapak=", game.extras[0].global_position if game.extras.size() > 0 else Vector3.ZERO)
+	# 2) sprey ve kalemlik sarsılır -> iç tıkırtılar
+	var cube := game.place_static("HARF_KUPU", Vector3(0.24, 0.32, -0.15))
+	cube.linear_velocity = Vector3(0, -1.0, 0)
+	var cube2 := game.place_static("TAVLA_ZARI", Vector3(-0.25, 0.3, -0.15))
+	cube2.linear_velocity = Vector3(0, -1.0, 0)
+	await _wait(game, 1.2)
+	# 3) cam bilye masada yuvarlanır (yuvarlanma sesi)
+	var ball := game.place_static("KUCUK_TOP", Vector3(-0.3, 0.012, 0.16))
+	await _wait(game, 0.2)
+	ball.linear_velocity = Vector3(0.55, 0, 0)
+	ball.angular_velocity = Vector3(0, 0, -0.55 / 0.012)
+	await _wait(game, 1.4)
+	# 4) çay bardağı masanın ön kenarından düşer -> kamera aşağı bakar -> zeminde kırılır
+	var g := game.place_static("CAY_BARDAGI", Vector3(0.05, 0.005, 0.2))
+	await _wait(game, 0.4)
+	g.linear_velocity = Vector3(0.0, 0.0, 0.55)
+	for i in 24:
+		game.cam_offset_y = lerpf(0.0, -0.42, smoothstep(0.0, 1.0, i / 24.0))
+		await _wait(game, 1.0 / 30.0)
+	await _wait(game, 1.6)
+	for i in 24:
+		game.cam_offset_y = lerpf(-0.42, 0.0, smoothstep(0.0, 1.0, i / 24.0))
+		await _wait(game, 1.0 / 30.0)
+	# 5) kusursuz yerleştirme: klasörün tam ortasına iki kez -> MÜKEMMEL ×2
+	game.demo_mode = false
+	game.auto_spawn_disabled = true
+	game.held.visible = true
+	await _aim_to(game, Vector2(-0.02, -0.04), 0.6)
+	await _wait(game, 0.3)
+	game.drop()
+	await _wait(game, 1.6)
+	game._spawn_held("DENGE_BLOKU")
+	await _aim_to(game, Vector2(-0.02, -0.04), 0.5)
+	await _wait(game, 0.3)
+	game.drop()
+	await _wait(game, 2.2)
+	game.demo_mode = true
 
 
 static func _aim_to(game: Game, target: Vector2, dur: float) -> void:

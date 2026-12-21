@@ -8,7 +8,8 @@
 		{
 			"name":"Scene",
 			"nodes":[
-				0
+				0,
+				1
 			]
 		}
 	],
@@ -16,6 +17,15 @@
 		{
 			"mesh":0,
 			"name":"CELIK_TENCERE"
+		},
+		{
+			"mesh":1,
+			"name":"lid",
+			"translation":[
+				0,
+				0.1352500021457672,
+				0
+			]
 		}
 	],
 	"materials":[
@@ -76,6 +86,31 @@
 					"material":1
 				}
 			]
+		},
+		{
+			"name":"lid",
+			"primitives":[
+				{
+					"attributes":{
+						"POSITION":10,
+						"NORMAL":11,
+						"TEXCOORD_0":12,
+						"COLOR_0":13
+					},
+					"indices":14,
+					"material":0
+				},
+				{
+					"attributes":{
+						"POSITION":15,
+						"NORMAL":16,
+						"TEXCOORD_0":17,
+						"COLOR_0":18
+					},
+					"indices":19,
+					"material":1
+				}
+			]
 		}
 	],
 	"textures":[
@@ -95,7 +130,7 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":1098,
+			"count":1063,
 			"max":[
 				0.10400000214576721,
 				0.11800000071525574,
@@ -111,19 +146,19 @@
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":1098,
+			"count":1063,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5126,
-			"count":1098,
+			"count":1063,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":3,
 			"componentType":5123,
-			"count":1098,
+			"count":1063,
 			"normalized":true,
 			"type":"VEC4"
 		},
@@ -136,7 +171,7 @@
 		{
 			"bufferView":5,
 			"componentType":5126,
-			"count":1266,
+			"count":1268,
 			"max":[
 				0.14000000059604645,
 				0.1103999987244606,
@@ -152,19 +187,19 @@
 		{
 			"bufferView":6,
 			"componentType":5126,
-			"count":1266,
+			"count":1268,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":7,
 			"componentType":5126,
-			"count":1266,
+			"count":1268,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":8,
 			"componentType":5123,
-			"count":1266,
+			"count":1268,
 			"normalized":true,
 			"type":"VEC4"
 		},
@@ -173,67 +208,209 @@
 			"componentType":5123,
 			"count":2880,
 			"type":"SCALAR"
+		},
+		{
+			"bufferView":10,
+			"componentType":5126,
+			"count":1327,
+			"max":[
+				0.10599999874830246,
+				0.004749998450279236,
+				0.10599999874830246
+			],
+			"min":[
+				-0.10599999874830246,
+				-0.018750004470348358,
+				-0.10599999874830246
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":11,
+			"componentType":5126,
+			"count":1327,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":12,
+			"componentType":5126,
+			"count":1327,
+			"type":"VEC2"
+		},
+		{
+			"bufferView":13,
+			"componentType":5123,
+			"count":1327,
+			"normalized":true,
+			"type":"VEC4"
+		},
+		{
+			"bufferView":14,
+			"componentType":5123,
+			"count":3456,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":15,
+			"componentType":5126,
+			"count":607,
+			"max":[
+				0.01600000075995922,
+				0.018750011920928955,
+				0.01600000075995922
+			],
+			"min":[
+				-0.01600000075995922,
+				0.0007500052452087402,
+				-0.01600000075995922
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":16,
+			"componentType":5126,
+			"count":607,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":17,
+			"componentType":5126,
+			"count":607,
+			"type":"VEC2"
+		},
+		{
+			"bufferView":18,
+			"componentType":5123,
+			"count":607,
+			"normalized":true,
+			"type":"VEC4"
+		},
+		{
+			"bufferView":19,
+			"componentType":5123,
+			"count":1728,
+			"type":"SCALAR"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":13176,
+			"byteLength":12756,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":13176,
-			"byteOffset":13176,
+			"byteLength":12756,
+			"byteOffset":12756,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":8784,
-			"byteOffset":26352,
+			"byteLength":8504,
+			"byteOffset":25512,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":8784,
-			"byteOffset":35136,
+			"byteLength":8504,
+			"byteOffset":34016,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":5376,
-			"byteOffset":43920,
+			"byteOffset":42520,
 			"target":34963
 		},
 		{
 			"buffer":0,
-			"byteLength":15192,
-			"byteOffset":49296,
+			"byteLength":15216,
+			"byteOffset":47896,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":15192,
-			"byteOffset":64488,
+			"byteLength":15216,
+			"byteOffset":63112,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":10128,
-			"byteOffset":79680,
+			"byteLength":10144,
+			"byteOffset":78328,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":10128,
-			"byteOffset":89808,
+			"byteLength":10144,
+			"byteOffset":88472,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":5760,
-			"byteOffset":99936,
+			"byteOffset":98616,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":15924,
+			"byteOffset":104376,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":15924,
+			"byteOffset":120300,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":10616,
+			"byteOffset":136224,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":10616,
+			"byteOffset":146840,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":6912,
+			"byteOffset":157456,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":7284,
+			"byteOffset":164368,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":7284,
+			"byteOffset":171652,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4856,
+			"byteOffset":178936,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":4856,
+			"byteOffset":183792,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":3456,
+			"byteOffset":188648,
 			"target":34963
 		}
 	],
@@ -245,7 +422,7 @@
 	],
 	"buffers":[
 		{
-			"byteLength":105696,
+			"byteLength":192104,
 			"uri":"celik_tencere.bin"
 		}
 	]

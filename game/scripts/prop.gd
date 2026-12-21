@@ -3,6 +3,7 @@ extends RigidBody3D
 ## Fiziksel bir eşya: glTF görseli + colliders.json'dan bileşik çarpıştırıcı + katalog fizik verisi.
 
 signal impact(prop: Prop, speed: float, other: Node)
+signal lid_detached(lid: Prop)
 
 var id := ""
 var sound := "WOOD"
@@ -32,6 +33,32 @@ var _radio: AudioStreamPlayer3D
 var _hum: AudioStreamPlayer3D
 var _steam: CPUParticles3D
 static var _puff_tex: GradientTexture2D
+# --- gerçekçilik 2: malzeme sertliği, kırılma eşiği, kapak, yuvarlanma/sürtünme sesi
+var lost := false            # masadan düştü olarak sayıldı (zeminde hâlâ fiziksel)
+var lost_t := 0.0
+var lid_on := false          # tencere kapağı yerinde mi
+var _lid_vis: Node3D
+var _lid_shape: CollisionShape3D
+var _loop: AudioStreamPlayer3D
+var _loop_name := ""
+var _contact_t := 0.0
+var _extra_t := 0.0
+var _wobble_t := 0.0
+var _round := false
+var _radius := 0.03
+var _top_spinning := false
+
+## Malzeme sertliği: çarpan yüzey yumuşaksa ses kısılır, cam kırılmaz (peluşa düşen bardak sağlam kalır)
+const HARDNESS := {"PLUSH": 0.12, "RUBBER": 0.45, "SQUEAK": 0.4, "PAPER": 0.7, "WOOD": 0.9, "PLASTIC": 0.85,
+	"GLASS": 1.0, "CERAMIC": 1.0, "METAL": 1.0, "STONE": 1.0, "TABLE": 0.95, "FLOOR": 1.0}
+## Kırılma hızı (m/s, sert yüzeye): ince çay bardağı en kolay, kalın kavanoz/nazar zor kırılır
+const BREAK_SPEED := {"CAY_BARDAGI": 1.7, "CAY_TABAGI": 1.9, "CAM_KAVANOZ": 2.6, "SEKERLIK": 2.2, "NAZAR_BONCUGU": 2.9,
+	"KUM_SAATI": 2.5, "KUPA_BARDAK": 2.4}
+## Yuvarlanabilen eşyalar (yuvarlanma sesi): id -> [ses, yarıçap]
+const ROLLERS := {"KUCUK_TOP": ["roll_glass", 0.012], "BASKET_TOPU": ["roll_rubber", 0.12], "MERDANE": ["roll_wood", 0.03],
+	"ARABA_TEKERI": ["roll_rubber", 0.16], "BANT_RULOSU": ["roll_wood", 0.04], "SPREY_BOYA": ["roll_glass", 0.03],
+	"TOPAC": ["roll_wood", 0.04], "ZEYTIN_TENEKESI": ["roll_glass", 0.06], "TAHTA_KAMYON": ["roll_wood", 0.026],
+	"CAY_BARDAGI": ["roll_glass", 0.03], "CAM_KAVANOZ": ["roll_glass", 0.05], "MOTOR_YAGI": ["roll_wood", 0.05]}
 
 
 static func create(prop_id: String) -> Prop:
@@ -79,6 +106,9 @@ func setup(prop_id: String) -> void:
 	body_entered.connect(_on_body_entered)
 	_make_blob()
 	_setup_function()
+	if ROLLERS.has(id):
+		_round = true
+		_radius = ROLLERS[id][1]
 
 
 # ------------------------------------------------------------------ gerçek dünya işlevleri
@@ -98,6 +128,9 @@ func _setup_function() -> void:
 			_radio.bus = "Radio"
 		"CAYDANLIK":
 			_make_steam(Vector3(0.121, 0.08, 0.0))
+		"CELIK_TENCERE":
+			_lid_vis = vis.find_child("lid", true, false) as Node3D
+			lid_on = _lid_vis != null and _lid_shape != null
 
 
 func _make_player(snd: String, db: float) -> AudioStreamPlayer3D:
@@ -167,15 +200,41 @@ func _make_steam(at: Vector3) -> void:
 ## Bırakıldığı an: topaç dik bırakılırsa kendi ekseninde hızla döner
 func on_released() -> void:
 	if id == "TOPAC" and global_basis.y.y > 0.95:
+		sleeping = false
 		angular_velocity = global_basis.y * 48.0
 		if _hum:
 			_hum.play()
 
 
-## Darbe sonrası: peluş ezilir, radyo çalmaya başlar/durur, masa saati çalar
-func on_impact(speed: float) -> void:
-	if plush:
-		_squash_v -= clampf(speed, 0.0, 3.0) * 2.2
+## Darbe sonrası: peluş ezilir, iç parçalar tıkırdar, kapak oynar/düşer, radyo çalar.
+## other_mat: çarpılan yüzeyin malzemesi (TABLE, FLOOR ya da eşyanın ses malzemesi)
+func on_impact(speed: float, other_mat := "TABLE") -> void:
+	if plush and speed > 0.45:
+		_squash_v -= clampf(speed, 0.0, 3.0) * 1.6
+	var soft: float = HARDNESS.get(other_mat, 1.0)
+	var db := clampf(linear_to_db(clampf(speed * soft / 2.5, 0.02, 1.2)), -30.0, 2.0)
+	if _extra_t <= 0.0 and speed * soft > 0.32:
+		var extra := ""
+		match id:
+			"SPREY_BOYA": extra = "spray_rattle_%d" % (randi() % 2)
+			"KALEMLIK": extra = "pencil_rattle_%d" % (randi() % 2)
+			"TAKIM_CANTASI": extra = "tool_rattle_%d" % (randi() % 2)
+			"SEKERLIK": extra = "sugar_rattle_%d" % (randi() % 2)
+			"KUM_SAATI": extra = "sand_hiss"
+			"MASA_SAATI": extra = "bell_ding_%d" % (randi() % 2)
+			"ZIMBA":
+				if speed > 0.9:
+					extra = "staple_click"
+			"SARJLI_MATKAP":
+				# sert darbede tetik basılır: motor kısa bir an döner
+				if speed > 1.8:
+					extra = "drill_whirr"
+			"CELIK_TENCERE":
+				if lid_on:
+					extra = "lid_rattle_%d" % (randi() % 2)
+		if extra != "":
+			Sfx.play_at(extra, global_position, db - 2.0, randf_range(0.96, 1.04))
+			_extra_t = 0.18
 	match id:
 		"NOSTALJIK_RADYO":
 			if speed > 0.9 and _radio:
@@ -183,10 +242,82 @@ func on_impact(speed: float) -> void:
 					_radio.stop()
 				elif not _radio.playing:
 					_radio.play(randf_range(0.0, 8.0))
-		"MASA_SAATI":
-			if speed > 0.6 and _ring_t <= 0.0:
-				Sfx.play_at("bell_ring", global_position, clampf(linear_to_db(speed / 2.0), -14.0, 0.0), randf_range(0.97, 1.03))
-				_ring_t = 1.3
+		"CELIK_TENCERE":
+			# sert darbe kapağı yerinden zıplatır
+			if lid_on and speed * soft > 2.3:
+				detach_lid(Vector3(randf_range(-0.4, 0.4), 1.1, randf_range(-0.4, 0.4)) * minf(speed, 4.0) * 0.35)
+		"TENCERE_KAPAGI":
+			# kapak kenarı üstüne düştüyse: Euler diski gibi giderek hızlanan tıngırtıyla oturur
+			if _wobble_t <= 0.0 and speed > 0.7 and absf(global_basis.y.y) < 0.985 and other_mat != "PLUSH":
+				Sfx.play_at("lid_wobble", global_position, clampf(db + 2.0, -18.0, 2.0), randf_range(0.95, 1.05))
+				_wobble_t = 3.0
+
+
+## Kapağı tencereden ayır: görsel ayrı fiziksel gövdeye taşınır (kendi çarpışması ve sesiyle)
+func detach_lid(kick := Vector3.ZERO) -> Prop:
+	if not lid_on or _lid_vis == null:
+		return null
+	lid_on = false
+	var xf := _lid_vis.global_transform
+	var lid := Prop.new()
+	lid._setup_lid(_lid_vis)
+	get_parent().add_child(lid)
+	# kenara gömülmesin: ağız yönünde birkaç mm dışarıda başlar
+	lid.global_transform = Transform3D(xf.basis, xf.origin + global_basis.y * 0.004)
+	lid.linear_velocity = linear_velocity + kick
+	lid.angular_velocity = angular_velocity + Vector3(randf_range(-3, 3), randf_range(-2, 2), randf_range(-3, 3))
+	if _lid_shape:
+		_lid_shape.queue_free()
+		_lid_shape = null
+	Sfx.play_at("lid_clang_%d" % (randi() % 2), xf.origin, -8.0, randf_range(1.0, 1.08))
+	lid_detached.emit(lid)
+	return lid
+
+
+func _setup_lid(v: Node3D) -> void:
+	id = "TENCERE_KAPAGI"
+	name = "TencereKapagi"
+	mass = 0.34
+	sound = "METAL"
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.32
+	pm.bounce = 0.12
+	physics_material_override = pm
+	_pm = pm
+	_base_friction = pm.friction
+	linear_damp = 0.05
+	angular_damp = 0.15
+	continuous_cd = true
+	can_sleep = true
+	contact_monitor = true
+	max_contacts_reported = 4
+	v.get_parent().remove_child(v)
+	vis = Node3D.new()
+	vis.name = "Visual"
+	add_child(vis)
+	vis.add_child(v)
+	v.transform = Transform3D.IDENTITY
+	var aabb := _visual_aabb(vis)
+	local_aabb = aabb
+	top_extent = aabb.end.y
+	half_width = maxf(absf(aabb.position.x), absf(aabb.end.x))
+	# ince disk + topuz
+	var cs := CollisionShape3D.new()
+	var c := CylinderShape3D.new()
+	c.radius = maxf(aabb.size.x, aabb.size.z) * 0.5
+	c.height = 0.012
+	cs.shape = c
+	cs.position = Vector3(0, aabb.position.y + 0.008, 0)
+	add_child(cs)
+	var ks := CollisionShape3D.new()
+	var k := CylinderShape3D.new()
+	k.radius = 0.016
+	k.height = 0.02
+	ks.shape = k
+	ks.position = Vector3(0, aabb.end.y - 0.01, 0)
+	add_child(ks)
+	body_entered.connect(_on_body_entered)
+	_make_blob()
 
 
 func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
@@ -194,35 +325,48 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		return
 	match id:
 		"TAHTA_KAMYON":
-			var upright := global_basis.y.y > 0.75
+			# histerezis: eşik çevresinde sürtünme sürekli değişip titreşim yaratmasın
+			var uy := global_basis.y.y
+			var upright := uy > (0.7 if _truck_rolling else 0.82)
 			if upright != _truck_rolling:
 				_truck_rolling = upright
-				_set_friction(0.07 if upright else _base_friction)
-			if upright and st.get_contact_count() > 0:
-				# tekerlek yanal tutuşu: aks yönündeki kaymayı söndür
+				_set_friction(0.09 if upright else _base_friction)
+			if upright and st.get_contact_count() > 0 and st.linear_velocity.length_squared() > 1e-5:
+				# tekerlek yanal tutuşu + yuvarlanma direnci (yalnızca gerçekten hareket ederken)
 				var axle := global_basis.z.normalized()
 				var lat := st.linear_velocity.dot(axle)
-				st.linear_velocity -= axle * lat * 0.35
+				var fwd_axis := global_basis.x.normalized()
+				var fwd := st.linear_velocity.dot(fwd_axis)
+				st.linear_velocity -= axle * lat * 0.35 + fwd_axis * fwd * 0.6 * st.step
 		"TOPAC":
 			var up := global_basis.y
 			var w := st.angular_velocity
 			var spin := w.dot(up)
-			var f := clampf((absf(spin) - 7.0) / 18.0, 0.0, 1.0)
-			if f > 0.0:
-				# jiroskopik denge: dönerken dik durur, yalpalama söner; uç sürtünmesi dönüşü yavaşlatır
+			# topacın ucu neredeyse bir nokta: dönerken sürtünme torku çok küçüktür
+			var spinning := absf(spin) > 9.0
+			if spinning != _top_spinning:
+				_top_spinning = spinning
+				_set_friction(0.012 if spinning else _base_friction)
+			if not spinning:
+				pass   # yavaşladı: artık sıradan bir cisim, doğal devrilir
+			else:
+				# jiroskopik kararlılık: yalpalama yavaşça söner, uç sürtünmesi dönüşü azaltır.
+				# Üstüne bir şey binerse sürtünme dönüşü hızla durdurur.
+				var loaded := false
+				var cy := st.transform.origin.y + top_extent * 0.6
+				for i in st.get_contact_count():
+					# gövdenin üst kısmındaki temas = üstüne bir şey binmiş
+					if st.get_contact_local_position(i).y > cy:
+						loaded = true
+						break
 				var perp := w - up * spin
-				var fix := up.cross(Vector3.UP) * 9.0 * f
-				st.angular_velocity = up * spin * (1.0 - 0.12 * st.step) + perp * (1.0 - 0.25 * f) + fix * st.step * 10.0
+				var spin_loss := 0.08 if not loaded else 4.0
+				st.angular_velocity = up * spin * (1.0 - spin_loss * st.step) + perp * (1.0 - 6.0 * st.step)
 			if _hum:
 				_hum.volume_db = linear_to_db(clampf(absf(spin) / 48.0, 0.001, 1.0)) - 10.0
 				_hum.pitch_scale = clampf(absf(spin) / 40.0, 0.4, 1.3)
 				if absf(spin) < 4.0 and _hum.playing:
 					_hum.stop()
-		"MASA_SAATI":
-			if _ring_t > 0.0:
-				# çalarken titreşir ve masada "yürür"
-				st.apply_central_force(Vector3(randf_range(-1, 1), randf_range(0.0, 1.2), randf_range(-1, 1)) * 1.6)
-				st.apply_torque(Vector3(0, randf_range(-1, 1) * 0.004, 0))
 
 
 func _make_blob() -> void:
@@ -275,6 +419,8 @@ func _update_blob() -> void:
 
 func _add_shape(s: Dictionary) -> void:
 	var cs := CollisionShape3D.new()
+	if s.get("tag", "") == "lid":
+		_lid_shape = cs
 	var pos: Array = s["pos"]
 	cs.position = Vector3(pos[0], pos[1], pos[2])
 	match s["type"]:
@@ -338,6 +484,14 @@ func _physics_process(delta: float) -> void:
 	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
 	_last_vel = linear_velocity
 	_ring_t = maxf(0.0, _ring_t - delta)
+	_extra_t = maxf(0.0, _extra_t - delta)
+	if lost:
+		lost_t += delta
+	_wobble_t = maxf(0.0, _wobble_t - delta)
+	if lid_on and not freeze and global_basis.y.y < 0.55:
+		# tencere devrildi: kapak ağız yönünde kayıp düşer
+		detach_lid(global_basis.y * 0.25)
+	_update_loop(delta)
 	if not sleeping:
 		_update_blob()
 	if _wheels.size() > 0 and not freeze and _truck_rolling:
@@ -349,10 +503,52 @@ func _physics_process(delta: float) -> void:
 		_spill()
 
 
+## Yuvarlanma ve kayma sesi: temas varken hız ve dönüşe göre tek bir döngü sesi
+func _update_loop(delta: float) -> void:
+	if freeze or sleeping:
+		if _loop and _loop.playing:
+			_loop.stop()
+		return
+	var touching := get_contact_count() > 0
+	_contact_t = _contact_t + delta if touching else 0.0
+	var v := linear_velocity.length()
+	var want := ""
+	var level := 0.0
+	if _contact_t > 0.06 and v > 0.06:
+		var w := angular_velocity.length()
+		if _round and absf(w * _radius - v) < maxf(0.35 * v, 0.04):
+			want = ROLLERS[id][0]
+			level = clampf(v / 1.2, 0.0, 1.0)
+		elif v > 0.12 and not plush:
+			want = "scrape_loop"
+			level = clampf((v - 0.12) / 0.8, 0.0, 1.0) * HARDNESS.get(sound, 1.0)
+	if want == "":
+		if _loop and _loop.playing:
+			_loop.volume_db = move_toward(_loop.volume_db, -60.0, delta * 200.0)
+			if _loop.volume_db <= -59.0:
+				_loop.stop()
+		return
+	if _loop == null:
+		_loop = AudioStreamPlayer3D.new()
+		_loop.bus = "Sfx"
+		_loop.unit_size = 1.0
+		add_child(_loop)
+	if want != _loop_name:
+		_loop_name = want
+		var st := Sfx.stream(want)
+		_loop.stream = st
+		_loop.play(randf() * 1.0)
+	elif not _loop.playing:
+		_loop.play(randf() * 1.0)
+	var mass_k := clampf(pow(mass / 0.5, 0.3), 0.5, 1.4)
+	_loop.volume_db = linear_to_db(maxf(level * mass_k, 0.001)) - (8.0 if want == "scrape_loop" else 4.0)
+	_loop.pitch_scale = clampf(0.75 + v * 0.5, 0.7, 1.6) * (1.25 if mass < 0.15 else 1.0)
+
+
 func _process(delta: float) -> void:
 	if plush and (absf(_squash) > 0.0005 or absf(_squash_v) > 0.001):
-		# yay-sönüm: ezilip geri şişme
-		_squash_v += (-_squash * 260.0 - _squash_v * 13.0) * delta
+		# yay-sönüm (kritik sönüme yakın): ezilip bir kez geri şişer, salınmaz
+		_squash_v += (-_squash * 260.0 - _squash_v * 26.0) * delta
 		_squash = clampf(_squash + _squash_v * delta, -0.28, 0.2)
 		vis.scale = Vector3(1.0 - _squash * 0.55, 1.0 + _squash, 1.0 - _squash * 0.55)
 

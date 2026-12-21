@@ -136,7 +136,17 @@ def CELIK_TENCERE(m):
         h = torus("handle", 0.022, 0.006, m["black_plastic"], 24, 10, center=(sx * (R + 0.012), 0, H - 0.02),
                   rot=(math.pi / 2, 0, 0), scale=(1.0, 0.55, 1.0))
         hs.append(h)
-    COLLIDERS["CELIK_TENCERE"] = c_ring(R, R - 0.004, H, 0, 14) + [c_box((0.03, 0.015, 0.012), (sx * (R + 0.02), 0, H - 0.01)) for sx in (-1, 1)]
+    # çelik kapak: hafif kubbe + siyah topuz; ayrı düğüm -> oyunda tencereden ayrılıp düşebilir
+    lr = R + 0.006
+    lprof = [(0, H + 0.022, 0, "p"), (0.03, H + 0.021, 0), (0.07, H + 0.014, 0), (lr - 0.006, H + 0.006, 0), (lr, H + 0.003, 0),
+             (lr, H + 0.0015, 0), (lr - 0.007, H + 0.004, 0), (0.07, H + 0.0125, 0), (0.03, H + 0.0195, 0), (0, H + 0.0205, 0, "p")]
+    lid = lathe("lid", lprof, [m["steel"]], 64)
+    knob = cyl("knob", 0.016, 0.018, [m["black_plastic"], m["black_plastic"]], center=(0, 0, H + 0.021), bevel=0.006)
+    stem = cyl("stem", 0.006, 0.006, [m["steel"], m["steel"]], center=(0, 0, H + 0.019))
+    SEPARATE["CELIK_TENCERE"] = {"lid": [lid, knob, stem]}
+    lc = c_cyl(lr, 0.022, (0, 0, H + 0.013))
+    lc["tag"] = "lid"
+    COLLIDERS["CELIK_TENCERE"] = c_ring(R, R - 0.004, H, 0, 14) + [c_box((0.03, 0.015, 0.012), (sx * (R + 0.02), 0, H - 0.01)) for sx in (-1, 1)] + [lc]
     return [pot] + hs
 
 

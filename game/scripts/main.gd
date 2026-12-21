@@ -38,6 +38,7 @@ func _ready() -> void:
 	game.turn_changed.connect(hud.set_turn)
 	game.goal_changed.connect(hud.set_goal)
 	game.stress_alert.connect(hud.set_alert)
+	game.perfect.connect(hud.show_perfect)
 	hud.replay_pressed.connect(func(): _on_play(game.mode, _replay_mission()))
 	hud.home_pressed.connect(_to_menu)
 	if shot_args.has("shot"):

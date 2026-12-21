@@ -51,8 +51,8 @@ jobs:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: |
           if [ -z "$NETLIFY_AUTH_TOKEN" ]; then
-            echo "NETLIFY_AUTH_TOKEN sırrı tanımlı değil; yayınlama atlandı."
-            echo "Repo ayarlarında Settings > Secrets and variables > Actions altına ekleyin." >> "$GITHUB_STEP_SUMMARY"
-            exit 1
+            echo "::warning::NETLIFY_AUTH_TOKEN sırrı tanımlı değil; Netlify'a yayınlama atlandı."
+            echo "Netlify'a otomatik yayın için Settings > Secrets and variables > Actions altına NETLIFY_AUTH_TOKEN ekleyin." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           npx -y netlify-cli@17 deploy --dir=build/web --prod --site "$NETLIFY_SITE_ID" --auth "$NETLIFY_AUTH_TOKEN" --message "GitHub ${GITHUB_SHA::7}"

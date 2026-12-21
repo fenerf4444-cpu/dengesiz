@@ -54,7 +54,10 @@ godot --headless --path game --import
 
 ```bash
 # Senaryolar: menu, gameplay, shatter, tall, result, plush, lineup, missions, duel, endless, mresult, stress (resim);
-# movie, funcs (video); modetest (başsız mod testi: godot --headless --path game --fixed-fps 30 -- --shot=modetest)
+# movie, funcs, realmovie (video); modetest (başsız mod testi: godot --headless --path game --fixed-fps 30 -- --shot=modetest)
+# Fizik laboratuvarı (başsız):
+#   --shot=jittertest   her eşya tek başına, kitap altında, klasör üstünde ve kulede durgun kalıyor mu (titreme ölçümü)
+#   --shot=realtest     cam yerde kırılır mı, peluşa düşünce sağlam mı, kapak düşer mi, topaç/kamyon/saat davranışı
 godot --path game --resolution 1080x2340 --fixed-fps 60 -- --shot=gameplay --out=/tmp/gameplay.png
 godot --path game --resolution 540x1170 --fixed-fps 30 --write-movie /tmp/demo.avi -- --shot=movie
 ```
@@ -64,17 +67,24 @@ Bu yüzden ekran görüntüleri aynı sahne, ışık ve malzemelerle `--renderin
 Mobile renderer'da olmayan hiçbir efekt (SSAO, SSR, SDFGI) kullanılmıyor; telefonda görüntü aynı ışık modelini kullanır,
 ama son kontrol gerçek bir telefonda yapılmalı.
 
-## Otomatik yayın (GitHub → Netlify)
-`main` dalına her gönderimde `.github/workflows/deploy-web.yml` oyunu Web için derler ve
-https://dengesiz-kule.netlify.app adresine yayınlar.
+## Gerçekçi fizik ve ses (2. sürüm)
+- **Titreme düzeltmeleri:** masa saati artık rastgele itilmiyor (çarpınca çanları bir kez tınlar); topaç jiroskobu
+  zorla düzeltme yapmıyor, üstüne yük binince durur; kamyon sürtünmesi histerezisli ve uyuyabiliyor; peluş ezilmesi
+  salınmadan geri şişer. Jolt çözücü adımları artırıldı (hız 12, konum 4).
+- **Malzeme çiftine göre çarpışma:** her yüzeyin sertliği var (peluş, lastik, kâğıt, ahşap, cam, metal, masa, zemin).
+  Peluşa düşen bardak kırılmaz ve sesi boğuktur; ağır bir cisim cama düşerse daha kolay kırar.
+- **Eşyaya özel kırılma hızı:** ince çay bardağı 1.7 m/s, kalın kavanoz 2.6 m/s, nazar boncuğu 2.9 m/s.
+- **Zemin:** masadan düşen eşya artık zemine kadar düşer: tok zemin sesi, cam ve porselen yerde kırılır
+  (düşüş bir kez sayılır, yerde kırılması ikinci kez can götürmez).
+- **Tencere kapağı:** ayrı fiziksel parça. Sarsılınca tıkırdar, tencere devrilince ya da sert çarpınca düşer;
+  kenarı üstüne düşerse giderek hızlanan "Euler diski" tıngırtısıyla oturur.
+- **İç sesler:** sprey kutusundaki bilye, kalemlikteki kalemler, takım çantasındaki aletler, şekerlikteki şekerler,
+  kum saatinin kumu, zımbanın tıkı, matkabın sert darbede kısa motor sesi, basket topunun tok sekmesi.
+- **Yuvarlanma ve kayma sesleri:** bilye, top, merdane, teker, bant, kutular yuvarlanırken; eşyalar kayarken sürtünme sesi.
+- **Kusursuz yerleştirme serisi:** bir eşyanın tam ortasına bırakıp sabit kalırsa "MÜKEMMEL ×N";
+  Zaman/Stres'te süre ekler, Sonsuz'da her 4 seride +1 can. Titreşim (haptik) geri bildirimi.
 
-Bir kere kurulum gerekir:
-1. Netlify'da kişisel erişim anahtarı oluşturun: app.netlify.com/user/applications → Personal access tokens.
-2. GitHub'da bu deponun Settings → Secrets and variables → Actions bölümüne `NETLIFY_AUTH_TOKEN` adıyla ekleyin.
-
-Web için dışa aktarma ayarları (`_headers`, `netlify.toml`) `web_deploy/` klasöründe tutulur.
-
-## Web (Netlify) — elle yayın
+## Web (Netlify)
 Web sürümü Godot "Web" ön ayarıyla (tek iş parçacıklı, WebGL2 / Compatibility çizici) üretilir:
 ```
 godot --headless --path game --export-release "Web" ../build/web/index.html

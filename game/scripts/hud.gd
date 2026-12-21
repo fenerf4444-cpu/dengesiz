@@ -76,6 +76,10 @@ var missions_list: VBoxContainer
 var goal_badge: PanelContainer
 var goal_lbl: Label
 var alert_badge: PanelContainer
+var perfect_box: VBoxContainer
+var perfect_lbl: Label
+var perfect_sub: Label
+var _perfect_tw: Tween
 var alert_lbl: Label
 var result_badge_lbl: Label
 var again_btn: Button
@@ -474,6 +478,22 @@ func _build_play() -> void:
 	alert_badge.add_child(alert_lbl)
 	play_hud.add_child(alert_badge)
 	alert_badge.visible = false
+	# kusursuz yerleştirme serisi: ortada büyüyüp sönen yazı
+	perfect_box = VBoxContainer.new()
+	perfect_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	perfect_box.position = Vector2(-400, 640)
+	perfect_box.custom_minimum_size = Vector2(800, 0)
+	perfect_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	perfect_lbl = label("MÜKEMMEL!", 92, GOLD, f_slab)
+	perfect_lbl.add_theme_constant_override("outline_size", 22)
+	perfect_lbl.add_theme_color_override("font_outline_color", Color(0.24, 0.15, 0.1))
+	perfect_sub = label("", 46, Color.WHITE, f_black)
+	perfect_sub.add_theme_constant_override("outline_size", 16)
+	perfect_sub.add_theme_color_override("font_outline_color", Color(0.24, 0.15, 0.1))
+	perfect_box.add_child(perfect_lbl)
+	perfect_box.add_child(perfect_sub)
+	play_hud.add_child(perfect_box)
+	perfect_box.visible = false
 	# alt güverte
 	var bottom := HBoxContainer.new()
 	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -612,6 +632,29 @@ func set_alert(text: String, active: bool) -> void:
 	alert_lbl.text = IC_WARN + "  " + text
 	alert_badge.pivot_offset = alert_badge.size * 0.5
 	alert_badge.rotation_degrees = -2.0 if text.ends_with("!") else 0.0
+
+
+func show_perfect(streak_n: int, bonus: String) -> void:
+	perfect_lbl.text = "MÜKEMMEL!" if streak_n < 2 else "MÜKEMMEL ×%d" % streak_n
+	var col: Color = [GOLD, TEAL, SKY, CORAL][mini(streak_n - 1, 3)]
+	perfect_lbl.add_theme_color_override("font_color", col)
+	perfect_sub.text = bonus
+	perfect_sub.visible = bonus != ""
+	perfect_box.visible = true
+	perfect_box.pivot_offset = Vector2(400, 80)
+	perfect_box.modulate = Color(1, 1, 1, 0)
+	perfect_box.scale = Vector2(0.6, 0.6)
+	perfect_box.rotation_degrees = randf_range(-4.0, 4.0)
+	if _perfect_tw:
+		_perfect_tw.kill()
+	_perfect_tw = create_tween()
+	_perfect_tw.set_parallel(true)
+	_perfect_tw.tween_property(perfect_box, "modulate:a", 1.0, 0.12)
+	_perfect_tw.tween_property(perfect_box, "scale", Vector2(1.08, 1.08), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_perfect_tw.chain().tween_property(perfect_box, "scale", Vector2.ONE, 0.12)
+	_perfect_tw.chain().tween_interval(0.55)
+	_perfect_tw.chain().tween_property(perfect_box, "modulate:a", 0.0, 0.35)
+	_perfect_tw.chain().tween_callback(func(): perfect_box.visible = false)
 
 
 func set_lives(n: int) -> void:

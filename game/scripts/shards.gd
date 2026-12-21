@@ -137,6 +137,5 @@ static func _tea_puddle(parent: Node3D, pos: Vector3, depth := 0.06) -> void:
 
 
 static func _expire(n: Node, t: float) -> void:
-	n.get_tree().create_timer(t).timeout.connect(func():
-		if is_instance_valid(n):
-			n.queue_free())
+	# nesne yöntemine bağlanır: nesne önce silinirse bağlantı kendiliğinden kopar (hata yok)
+	n.get_tree().create_timer(t).timeout.connect(n.queue_free)

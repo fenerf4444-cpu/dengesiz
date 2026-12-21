@@ -13,6 +13,7 @@ signal turn_changed(player: int)
 signal goal_changed(text: String, done: bool)
 signal stress_alert(text: String, active: bool)
 signal shattered(id: String, pos: Vector3)
+signal perfect(streak: int, bonus: String)
 
 enum Support { CENTER_SOLID, RISKY_OFFSET, EDGE_DANGER }
 enum State { MENU, PLAYING, RESULT }
@@ -102,6 +103,10 @@ var demo_mode := false
 var cam_offset_y := 0.0
 var auto_spawn_disabled := false
 var tension := 0.0
+var extras: Array[Prop] = []     # tencere kapağı gibi ayrılan parçalar (can götürmez)
+var streak := 0                  # art arda kusursuz yerleştirme
+var best_streak := 0
+var _haptic_t := 0
 
 
 func _ready() -> void:
@@ -139,6 +144,8 @@ func start(p_mode := "ZAMAN_YARISI", p_mission := -1) -> void:
 	broken_count = 0
 	tower_height = 0.0
 	peak_height = 0.0
+	streak = 0
+	best_streak = 0
 	lives = 3
 	duel_player = 0
 	last_dropper = -1
@@ -179,6 +186,10 @@ func clear_props() -> void:
 		if is_instance_valid(p):
 			p.queue_free()
 	props.clear()
+	for e in extras:
+		if is_instance_valid(e):
+			e.queue_free()
+	extras.clear()
 	if held:
 		held.queue_free()
 		held = null
@@ -255,6 +266,9 @@ func drop() -> void:
 		return
 	var p := held
 	held = null
+	# zemin kalitesi bırakmadan ÖNCE ölçülür (eşyanın kendi çarpıştırıcısı henüz kapalı)
+	var sy := surface_y_at(aim.x, aim.y, 0.0)
+	var q := _support_quality(aim.x, aim.y, sy)
 	p.quaternion = Quaternion(held_basis)
 	_place_at(p, held_basis)
 	p.set_held(false)
@@ -263,9 +277,10 @@ func drop() -> void:
 	if _ghost:
 		_ghost.queue_free()
 		_ghost = null
-	p.impact.connect(_on_impact)
+	_hook(p)
 	props.append(p)
 	placed_count += 1
+	_judge_drop(p, sy, q)
 	if mode == "DUELLO" and not demo_mode:
 		last_dropper = duel_player
 		# kule otursun, sonra sıra diğer oyuncuya geçer
@@ -400,17 +415,31 @@ func _support_quality(x: float, z: float, sy: float) -> int:
 
 
 func _measure() -> void:
+	for e in extras.duplicate():
+		if not is_instance_valid(e):
+			extras.erase(e)
+			continue
+		if e.global_position.y < -0.25:
+			e.lost = true
+		if e.lost and ((e.lost_t > 2.5 and e.linear_velocity.length() < 0.05) or e.lost_t > 8.0 or e.global_position.y < -3.0):
+			extras.erase(e)
+			e.queue_free()
 	var h := 0.0
 	for p: Prop in props.duplicate():
 		if not is_instance_valid(p):
 			props.erase(p)
 			continue
 		var y := p.global_position.y
-		if y < -0.6:
+		if not p.lost and y < -0.25:
+			# masadan düştü: sayılır ama zemine kadar düşmeye devam eder (yerde ses çıkarır, cam kırılır)
+			p.lost = true
 			fallen_count += 1
-			props.erase(p)
-			p.queue_free()
+			streak = 0
 			_on_lost(false)
+		if p.lost:
+			if (p.lost_t > 1.6 and p.linear_velocity.length() < 0.05) or p.lost_t > 7.0 or y < -3.0:
+				props.erase(p)
+				p.queue_free()
 			continue
 		if p.linear_velocity.length() < 0.35 and y > -0.05:
 			h = maxf(h, _prop_top(p))
@@ -574,6 +603,8 @@ func _finish(ok := true) -> void:
 				("Sıradaki görev açıldı." if mission_index + 1 < MISSIONS.size() else "Tüm görevleri bitirdin!") if ok else "Tekrar dene."]
 			r["mission"] = mission_index
 	r["badge"] = _badge(r)
+	if best_streak >= 2 and r.has("info"):
+		r["info"] = String(r["info"]) + " En uzun kusursuz seri: %d." % best_streak
 	game_over.emit(r)
 
 
@@ -736,7 +767,7 @@ func _spawn_ball() -> void:
 	_ball.global_position = start
 	_ball.body_entered.connect(func(o: Node):
 		if is_instance_valid(_ball) and _ball.linear_velocity.length() > 0.3:
-			Sfx.impact("METAL", _ball.linear_velocity.length(), 2.2, _ball.global_position, _ball.get_instance_id(), o == room.table_body))
+			Sfx.impact("METAL", _ball.linear_velocity.length(), 2.2, _ball.global_position, _ball.get_instance_id(), _surface_mat(o)))
 	# zincir: menteşeye bağlı, uzunluğu sabit (PinJoint + mesafe korunur)
 	var anchor := StaticBody3D.new()
 	add_child(anchor)
@@ -779,7 +810,7 @@ func _stress_end() -> void:
 			if is_instance_valid(_wind_fx):
 				_wind_fx.emitting = false
 				var fx := _wind_fx
-				get_tree().create_timer(1.2).timeout.connect(func(): if is_instance_valid(fx): fx.queue_free())
+				get_tree().create_timer(1.2).timeout.connect(fx.queue_free)
 		"BALL":
 			if is_instance_valid(_ball):
 				_ball.queue_free()
@@ -831,11 +862,31 @@ func _make_aim_helpers() -> void:
 func _on_impact(p: Prop, speed: float, other: Node) -> void:
 	if not is_instance_valid(p):
 		return
-	if p.shatters and speed > 2.1:
-		shatter(p)
-		return
-	Sfx.impact(p.sound, speed, p.mass, p.global_position, p.get_instance_id(), other == room.table_body and not p.plush)
-	p.on_impact(speed)
+	var omat := _surface_mat(other)
+	var soft: float = Prop.HARDNESS.get(omat, 1.0)
+	if p.shatters:
+		# kırılma: eşyanın kendi dayanımı ve çarptığı yüzeyin sertliği; ağır bir cisim üstüne düşerse daha kolay
+		var need: float = Prop.BREAK_SPEED.get(p.id, 2.1) / maxf(soft, 0.05)
+		if other is Prop and (other as Prop).mass > p.mass * 6.0:
+			need *= 0.72
+		if speed > need:
+			shatter(p)
+			return
+	var mat := "BALL" if p.id == "BASKET_TOPU" else p.sound
+	Sfx.impact(mat, speed, p.mass, p.global_position, p.get_instance_id(), omat)
+	p.on_impact(speed, omat)
+	if speed * soft > 1.2 and p.global_position.y > -0.3:
+		_haptic(int(clampf(speed * 8.0, 10.0, 35.0)), clampf(speed / 4.0, 0.2, 0.8))
+
+
+func _surface_mat(other: Node) -> String:
+	if other == room.table_body:
+		return "TABLE"
+	if other == room.floor_body:
+		return "FLOOR"
+	if other is Prop:
+		return (other as Prop).sound
+	return "WOOD"
 
 
 func shatter(p: Prop) -> void:
@@ -848,7 +899,12 @@ func shatter(p: Prop) -> void:
 	Sfx.shatter(Catalog.DATA[id][5], pos)
 	shattered.emit(id, pos)
 	broken_count += 1
-	_on_lost(true)
+	_haptic(55, 0.9)
+	if streak > 0:
+		streak = 0
+	# masadan düşüp yerde kırılan eşya zaten "düştü" sayıldı: ikinci kez can götürmez
+	if not p.lost:
+		_on_lost(true)
 
 
 # ------------------------------------------------------------------ demo/tower helpers (screenshots, menu)
@@ -857,6 +913,64 @@ func place_static(id: String, pos: Vector3, rot_deg := Vector3.ZERO) -> Prop:
 	add_child(p)
 	p.global_position = pos
 	p.rotation_degrees = rot_deg
-	p.impact.connect(_on_impact)
+	_hook(p)
 	props.append(p)
 	return p
+
+
+func _hook(p: Prop) -> void:
+	p.impact.connect(_on_impact)
+	p.lid_detached.connect(func(lid: Prop):
+		lid.impact.connect(_on_impact)
+		extras.append(lid)
+		_haptic(18, 0.4))
+
+
+## Kusursuz yerleştirme: başka bir eşyanın tam ortasına bırakıldı ve 1 sn sonra hâlâ yerinde, sakin.
+## Seri ödül verir (Zaman/Stres: +süre, Sonsuz: her 4 seride +1 can).
+func _judge_drop(p: Prop, sy: float, q: int) -> void:
+	var on_prop := sy > 0.012
+	var at := Vector2(aim.x, aim.y)
+	var wr: WeakRef = weakref(p)
+	get_tree().create_timer(1.0).timeout.connect(func():
+		var pr: Prop = wr.get_ref() as Prop
+		if pr == null or state != State.PLAYING or _ending or demo_mode:
+			return
+		var still := Vector2(pr.global_position.x, pr.global_position.z).distance_to(at) < 0.02 \
+			and pr.angular_velocity.length() < 0.6 and not pr.lost and pr.global_position.y > -0.05
+		if OS.is_debug_build() and OS.get_cmdline_user_args().has("--dbg=1"):
+			print("JUDGE ", pr.id, " on_prop=", on_prop, " q=", q, " still=", still, " d=", Vector2(pr.global_position.x, pr.global_position.z).distance_to(at), " w=", pr.angular_velocity.length())
+		if on_prop and q == Support.CENTER_SOLID and still:
+			streak += 1
+			best_streak = maxi(best_streak, streak)
+			var bonus := ""
+			match mode:
+				"ZAMAN_YARISI", "STRES":
+					var add := 1.0 + 0.5 * minf(streak - 1, 4)
+					time_left += add
+					bonus = "+%.1f sn" % add
+				"SONSUZ":
+					if streak % 4 == 0 and lives < 3:
+						lives += 1
+						lives_changed.emit(lives)
+						bonus = "+1 can"
+				"GOREV":
+					if mission.has("time"):
+						time_left += 1.0
+						bonus = "+1 sn"
+			Sfx.play_at("perfect_%d" % mini(streak - 1, 7), cam.global_position + Vector3(0, -0.2, -0.4), -6.0)
+			_haptic(14, 0.35)
+			perfect.emit(streak, bonus)
+		elif not still or q == Support.EDGE_DANGER:
+			streak = 0)
+
+
+func _haptic(ms: int, amp: float) -> void:
+	if demo_mode:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _haptic_t < 60:
+		return
+	_haptic_t = now
+	if OS.has_feature("mobile") or OS.has_feature("web"):
+		Input.vibrate_handheld(ms, amp)
