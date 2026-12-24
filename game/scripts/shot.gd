@@ -51,7 +51,24 @@ static func run(m: Node, args: Dictionary) -> void:
 			await _smashtest(m, game, hud)
 			m.get_tree().quit()
 			return
+		"sinema":
+			_render(false)
+			hud.show_play()
+			game.start("KIR_GEC")
+			hud.setup_mode("KIR_GEC", {})
+			await _wait(game, 1.5)
+			var leg: Prop = null
+			for p in game._smash_home:
+				if leg == null or p.global_position.y < leg.global_position.y or (p.global_position.y < leg.global_position.y + 0.02 and p.global_position.z > leg.global_position.z):
+					leg = p
+			game.throw_at(game.cam.unproject_position(leg.global_position + Vector3(0, leg.top_extent * 0.5, 0)))
+			print("SINEMA ", game.is_cinematic())
+			await _wait(game, float(args.get("t", "0.3")))
+			_render(true)
+			await _warm(game, 3)
+			print("SINEMA_DURUM olcek=", Engine.time_scale, " tik=", Engine.physics_ticks_per_second, " blend=", game._cine_blend, " kirik=", game.broken_count)
 		"smash":
+			_render(false)
 			hud.show_play()
 			game.start("KIR_GEC")
 			game.smash_wave = 2
@@ -79,6 +96,8 @@ static func run(m: Node, args: Dictionary) -> void:
 			await _wait(game, 1.0)
 			game.place_static("TUGLA", Vector3(0.05, 0.35, 0.05), Vector3(0, 20, 0))
 			await _wait(game, float(args.get("t", "0.6")))
+			_render(true)
+			await _warm(game, 3)
 		"yeni":
 			var spots := {"SEMAVER": Vector3(-0.2, 0, -0.12), "TUGLA": Vector3(0.2, 0, -0.13), "SAKSI": Vector3(0.2, 0.06, -0.13), "KARPUZ": Vector3(0.0, 0, -0.1),
 				"EKMEK": Vector3(0.18, 0, 0.0), "GAZOZ_SISESI": Vector3(-0.07, 0, -0.02), "KONSERVE": Vector3(-0.17, 0, 0.02), "KUMBARA": Vector3(0.02, 0, 0.05),

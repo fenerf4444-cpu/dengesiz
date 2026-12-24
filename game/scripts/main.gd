@@ -54,6 +54,7 @@ func _ready() -> void:
 	game.perfect.connect(hud.show_perfect)
 	game.toast.connect(hud.show_toast)
 	game.smash_changed.connect(hud.set_smash)
+	game.cinematic.connect(hud.set_cinematic)
 	hud.finish_pressed.connect(func(): game._finish(true))
 	hud.place_changed.connect(func(e, t):
 		game.set_place(e, t)
@@ -67,6 +68,7 @@ func _ready() -> void:
 	if shot_args.has("shot"):
 		Shot.run(self, shot_args)
 	else:
+		Sfx.music(true)
 		if Save.selected("env") != "MUTFAK" or Save.selected("table") != "CEVIZ_MASA":
 			game.set_place(Save.selected("env"), Save.selected("table"))
 		_build_menu_tower()
@@ -75,13 +77,35 @@ func _ready() -> void:
 var _tension := 0.0
 
 
-func _process(_d: float) -> void:
+func _process(delta: float) -> void:
+	_update_music(delta / maxf(Engine.time_scale, 0.05))
 	var t := 0.0
 	if game.state == Game.State.PLAYING and game.mode != "KIR_GEC" and game.tower_height > 0.3:
 		t = clampf(game.wobble * 1.6, 0.0, 1.0)
 	if absf(t - _tension) > 0.005 or (t == 0.0 and _tension != 0.0):
 		_tension = t
 		hud.set_tension(t)
+
+
+## Müziğin ruh hali: kule büyüdükçe canlanır, sallanınca / süre ya da can azalınca gerilime döner
+func _update_music(delta: float) -> void:
+	var progress := 0.0
+	var tension := 0.0
+	if game.state == Game.State.PLAYING:
+		if game.mode == "KIR_GEC":
+			progress = 0.3 + 0.15 * game.smash_wave
+			tension = 0.6 if game.is_cinematic() else 0.0
+		else:
+			progress = game.tower_height / 0.75
+			if game.tower_height > 0.25:
+				tension = clampf(game.wobble * 1.8, 0.0, 1.0)
+			if game.mode in ["ZAMAN_YARISI", "STRES", "GOREV"] and game.time_left < 14.0:
+				tension = maxf(tension, clampf((14.0 - game.time_left) / 10.0, 0.0, 1.0))
+			elif game.mode == "SONSUZ" and game.lives == 1:
+				tension = maxf(tension, 0.45)
+			if game.mode == "STRES" and game._st_event != "":
+				tension = maxf(tension, 0.8)
+	Sfx.mood(clampf(progress, 0.0, 1.0), tension, delta)
 
 
 ## Görevi bitirdiysen "Tekrar Oyna" bir sonraki görevi açar
@@ -95,6 +119,7 @@ func _replay_mission() -> int:
 
 
 func _on_play(mode: String, mission := -1) -> void:
+	_dragging = false
 	game.cam_offset_y = 0.0
 	Sfx.set_room(game.room.env_id)
 	Sfx.music(true)

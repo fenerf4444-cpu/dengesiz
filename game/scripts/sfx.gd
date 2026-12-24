@@ -6,7 +6,11 @@ const POOL := 20
 var _players: Array[AudioStreamPlayer3D] = []
 var _next := 0
 var _streams := {}
-var _music: AudioStreamPlayer
+const LAYERS := ["music_base", "music_groove", "music_melody", "music_tension"]
+var _layers: Array[AudioStreamPlayer] = []
+var _gain := [1.0, 0.0, 0.0, 0.0]
+var _joy := 0.0             # başarı anı: ezgi katmanı bir süre öne çıkar
+var _ui: AudioStreamPlayer
 var _variants := {}
 var _last := {}
 var _recent := {}           # aynı gövdeden art arda tetiklenmeyi sınırla
@@ -23,9 +27,14 @@ func _ready() -> void:
 		p.attenuation_filter_cutoff_hz = 12000
 		add_child(p)
 		_players.append(p)
-	_music = AudioStreamPlayer.new()
-	_music.bus = "Music"
-	add_child(_music)
+	for n in LAYERS:
+		var m := AudioStreamPlayer.new()
+		m.bus = "Music"
+		add_child(m)
+		_layers.append(m)
+	_ui = AudioStreamPlayer.new()
+	_ui.bus = "Sfx"
+	add_child(_ui)
 
 
 func _setup_buses() -> void:
@@ -46,10 +55,7 @@ func _setup_buses() -> void:
 	var mus := AudioServer.bus_count - 1
 	AudioServer.set_bus_name(mus, "Music")
 	AudioServer.set_bus_send(mus, "Master")
-	AudioServer.set_bus_volume_db(mus, -14.0)
-	var lp := AudioEffectLowPassFilter.new()
-	lp.cutoff_hz = 9000
-	AudioServer.add_bus_effect(mus, lp)
+	AudioServer.set_bus_volume_db(mus, -13.0)
 	# eski radyo hoparlörü: dar bant + hafif distorsiyon
 	AudioServer.add_bus()
 	var rad := AudioServer.bus_count - 1
@@ -84,7 +90,7 @@ func stream(name: String) -> AudioStream:
 		var path := "res://assets/sounds/%s.wav" % name
 		_streams[name] = load(path) if ResourceLoader.exists(path) else null
 		var w := _streams[name] as AudioStreamWAV
-		if w and (name in ["music_loop", "spin_hum", "scrape_loop"] or name.begins_with("roll_")):
+		if w and (name.begins_with("music_") or name in ["spin_hum", "scrape_loop"] or name.begins_with("roll_")):
 			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			w.loop_end = w.data.size() / (4 if w.stereo else 2)
 	return _streams[name]
@@ -174,20 +180,44 @@ func shatter(id: String, pos: Vector3) -> void:
 
 
 func music(on: bool) -> void:
-	if on and not _music.playing:
-		var s := stream("music_loop") as AudioStreamWAV
-		if s:
-			s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			s.loop_end = s.data.size() / 4
-			_music.stream = s
-			_music.play()
-	elif not on:
-		_music.stop()
+	if not on:
+		for m in _layers:
+			m.stop()
+		return
+	if _layers[0].playing:
+		return
+	# dört katman aynı anda başlar, aynı uzunlukta döner: hep uyumlu kalır
+	for i in LAYERS.size():
+		_layers[i].stream = stream(LAYERS[i])
+		_layers[i].volume_db = linear_to_db(maxf(_gain[i], 0.0001))
+		if _layers[i].stream:
+			_layers[i].play()
 
 
-## Kule sallandıkça müzik filtresi açılır (gerilim).
-func set_tension(t: float) -> void:
-	var idx := AudioServer.get_bus_index("Music")
-	var lp := AudioServer.get_bus_effect(idx, 0) as AudioEffectLowPassFilter
-	lp.cutoff_hz = lerpf(3500.0, 16000.0, clampf(t, 0.0, 1.0))
-	_music.pitch_scale = lerpf(1.0, 1.06, clampf(t, 0.0, 1.0))
+func cheer(amount := 1.0) -> void:
+	_joy = maxf(_joy, amount)
+
+
+## Müzik oyunun gidişine göre karışır. progress: kulenin boyu / dalga (0..1), tension: tehlike (0..1)
+func mood(progress: float, tension: float, delta: float) -> void:
+	_joy = maxf(0.0, _joy - delta * 0.25)
+	var want := [
+		lerpf(1.0, 0.45, tension),
+		smoothstep(0.08, 0.4, progress) * lerpf(1.0, 0.5, tension),
+		maxf(smoothstep(0.45, 0.9, progress) * 0.8, minf(_joy, 1.0)) * (1.0 - tension),
+		smoothstep(0.12, 0.75, tension),
+	]
+	for i in _layers.size():
+		var rate := 3.0 if want[i] > _gain[i] else 1.2    # gerilim hızlı gelir, yavaş çözülür
+		_gain[i] = lerpf(_gain[i], want[i], 1.0 - exp(-delta * rate))
+		var db := linear_to_db(maxf(_gain[i], 0.0001))
+		if absf(_layers[i].volume_db - db) > 0.2:
+			_layers[i].volume_db = db
+
+
+## Menü dokunuşu: tahta tık
+func ui_tap() -> void:
+	_ui.stream = stream(pick("hit_wood_soft"))
+	_ui.volume_db = -12.0
+	_ui.pitch_scale = randf_range(1.5, 1.65)
+	_ui.play()

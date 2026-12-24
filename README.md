@@ -62,6 +62,7 @@ godot --headless --path game --import
 # movie, funcs, realmovie (video); modetest (başsız mod testi: godot --headless --path game --fixed-fps 30 -- --shot=modetest)
 # Fizik laboratuvarı (başsız):
 #   --shot=jittertest   her eşya tek başına, kitap altında, klasör üstünde ve kulede durgun kalıyor mu (titreme ölçümü)
+#   --shot=sinema       Kır Geç yakın çekimi (--t=saniye)
 #   --shot=smashtest    Kır Geç dalgaları kendiliğinden yıkılmadan duruyor mu, atışla yıkılıyor mu
 #   --shot=realtest     cam yerde kırılır mı, peluşa düşünce sağlam mı, kapak düşer mi, topaç/kamyon/saat davranışı
 godot --path game --resolution 1080x2340 --fixed-fps 60 -- --shot=gameplay --out=/tmp/gameplay.png
@@ -85,6 +86,10 @@ ama son kontrol gerçek bir telefonda yapılmalı.
 - **Kır Geç modu:** süre ve can yok; dokunulan yere gülle fırlatıp kırılgan kuleleri yıkma, zincir sayacı.
 - **Geri tuşu:** tarayıcıda ve Android'de oyundan ana menüye döner; ana menüde iki kez basınca çıkar.
 - **Açılış görseli:** `game/assets/ui/splash.png` (web yükleme ekranında küçük kopyası `tools/splash.jpg`).
+- **Uyarlanabilir müzik:** `tools/music.py` dört katman üretir (taban, ritim, ezgi, gerilim); kule büyüdükçe ve
+  tehlike arttıkça karışım değişir.
+- **Kır Geç sinematiği:** yükü taşıyan eşyaya nişan alınınca ya da uzun zincirde ağır çekim yakın plan.
+- Peluşlar normal oyunda ara sıra (%9) ve üst üste gelmeden çıkar.
 - **Seviye ve günün hedefi:** puanla 4 yeni mekân ve 4 yeni masa açılır. Reklam, satın alma ya da ceza yok.
 
 ### Ses kaynakları

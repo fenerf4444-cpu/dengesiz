@@ -15,6 +15,7 @@ signal stress_alert(text: String, active: bool)
 signal shattered(id: String, pos: Vector3)
 signal perfect(streak: int, bonus: String)
 signal toast(title: String, sub: String, tone: int)
+signal cinematic(on: bool)
 signal smash_changed(broken: int, toppled: int, wave: int)
 
 enum Support { CENTER_SOLID, RISKY_OFFSET, EDGE_DANGER }
@@ -132,8 +133,18 @@ var smash_wave := 0
 var _smash_home := {}
 var _smash_done := false
 var _throw_cd := 0.0
+var _throw_side := 1.0
+# --- sinematik yakın çekim (Kır Geç'in en iyi vuruşları)
+const CINE_TIME := 2.6
+var _cine_t := 0.0
+var _cine_cd := 0.0
+var _cine_blend := 0.0
+var _cine_focus := Vector3.ZERO
+var _cine_side := 1.0
 var _chain_n := 0
 var _chain_t := 0.0
+const PLUSH_CHANCE := 0.09
+var _last_plush := false
 const SMASH_LEGS := ["CAY_BARDAGI", "KUPA_BARDAK", "CAM_KAVANOZ", "GAZOZ_SISESI", "KUMBARA", "KUM_SAATI", "SAKSI", "KONSERVE", "YUMURTA"]
 const SMASH_TOPS := ["KARPUZ", "KUMBARA", "SEKERLIK", "CELIK_TENCERE", "SAKSI", "KARPUZ", "SEMAVER"]
 
@@ -248,8 +259,17 @@ func clear_props() -> void:
 
 
 func _pick() -> String:
-	var pool: Array = _pool_override if not _pool_override.is_empty() else POOLS.get(room.env_id, Catalog.ids())
-	return pool[_rng.randi() % pool.size()]
+	if not _pool_override.is_empty():
+		return _pool_override[_rng.randi() % _pool_override.size()]
+	var pool: Array = POOLS.get(room.env_id, Catalog.ids())
+	# peluş ara sıra gelir (%9) ve üst üste gelmez; gerisi ev eşyası
+	var want_plush := _rng.randf() < PLUSH_CHANCE and not _last_plush
+	var list := pool.filter(func(i): return Catalog.is_plush(i) == want_plush)
+	if list.is_empty():
+		list = pool
+	var id: String = list[_rng.randi() % list.size()]
+	_last_plush = Catalog.is_plush(id)
+	return id
 
 
 func _spawn_held(id := "") -> void:
@@ -276,6 +296,37 @@ func _reset_feel() -> void:
 	_tick_last = 99
 	_slow_t = 0.0
 	Engine.time_scale = 1.0
+	_end_cine()
+	_cine_blend = 0.0
+	_cine_cd = 0.0
+
+
+func is_cinematic() -> bool:
+	return _cine_t > 0.0
+
+
+func _start_cine(focus: Vector3, title: String) -> void:
+	if demo_mode or _cine_t > 0.0 or _cine_cd > 0.0 or state != State.PLAYING:
+		return
+	_cine_t = CINE_TIME
+	_cine_cd = 7.0
+	_cine_focus = focus
+	_cine_side = -signf(focus.x) if absf(focus.x) > 0.03 else (1.0 if _rng.randf() < 0.5 else -1.0)
+	_slow_t = 0.0
+	Engine.physics_ticks_per_second = 300     # ağır çekimde de akıcı kalsın
+	Sfx.play_at("whoosh_0", cam.global_position + Vector3(0, -0.1, -0.3), -4.0, 0.55)
+	Sfx.cheer()
+	cinematic.emit(true)
+	toast.emit(title, "", 3)
+
+
+func _end_cine() -> void:
+	if _cine_t <= 0.0 and Engine.physics_ticks_per_second == 120:
+		return
+	_cine_t = 0.0
+	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = 120
+	cinematic.emit(false)
 
 
 func swap_held() -> void:
@@ -391,7 +442,16 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	var real := delta / maxf(Engine.time_scale, 0.05)
-	if _slow_t > 0.0:
+	_cine_cd = maxf(0.0, _cine_cd - real)
+	if _cine_t > 0.0:
+		_cine_t -= real
+		var el := CINE_TIME - _cine_t
+		# vuruş anı çok ağır, yıkılış yarı hızda, sonunda normale döner
+		Engine.time_scale = 0.16 if el < 1.1 else (0.42 if _cine_t > 0.45 else lerpf(1.0, 0.42, clampf(_cine_t / 0.45, 0.0, 1.0)))
+		if _cine_t <= 0.0:
+			_end_cine()
+	_cine_blend = move_toward(_cine_blend, 1.0 if _cine_t > 0.5 else 0.0, real * (3.2 if _cine_t > 0.5 else 2.2))
+	if _cine_t <= 0.0 and _slow_t > 0.0:
 		_slow_t -= real
 		Engine.time_scale = 0.32 if _slow_t > 0.18 else lerpf(1.0, 0.32, clampf(_slow_t / 0.18, 0.0, 1.0))
 		if _slow_t <= 0.0:
@@ -444,6 +504,7 @@ func _feel(delta: float) -> void:
 				time_left += 2.0
 				bonus = "+2 sn"
 			toast.emit("UCUZ ATLATTIN!", bonus, 2)
+			Sfx.cheer()
 			_haptic(18, 0.4)
 		_wob_peak = 0.0
 	var last_secs := mode in ["ZAMAN_YARISI", "STRES", "GOREV"] and time_left < 5.0
@@ -588,7 +649,6 @@ func _measure() -> void:
 		if is_instance_valid(p) and p.global_position.y > -0.05:
 			wob = maxf(wob, p.angular_velocity.length() * 0.15 + p.linear_velocity.length() * 0.3)
 	tension = lerpf(tension, clampf(wob, 0.0, 1.0), 0.05)
-	Sfx.set_tension(tension)
 	if absf(h - tower_height) > 0.001:
 		tower_height = h
 		peak_height = maxf(peak_height, h)
@@ -611,14 +671,34 @@ func _update_camera(t: float) -> void:
 	var want_y := 0.16 + target_top * 0.55
 	cam_target_y = lerpf(cam_target_y, want_y, t)
 	var want_d := 1.12 + target_top * 0.85
+	var smash := mode == "KIR_GEC" and state == State.PLAYING
+	if smash:
+		want_d = want_d * 1.22 + 0.12        # geniş açı: atışın yayı ve bütün kule görünür
+		want_y -= 0.05
 	cam_dist = lerpf(cam_dist, want_d, t)
 	var look := Vector3(0, cam_target_y - 0.04 + cam_offset_y, 0)
-	var pos := look + Vector3(0, 0.22 + target_top * 0.12, cam_dist)
+	var pos := look + Vector3(0, 0.22 + target_top * 0.12 + (0.16 if smash else 0.0), cam_dist)
+	if state == State.MENU:
+		pos.x += sin(_shake_t * 0.23) * 0.07      # menüde kamera ağır ağır salınır
 	# sarsıntı: ağır ve sert darbe kamerayı da oynatır (karesiyle: küçük darbeler sakin kalır)
 	var sh := trauma * trauma * 0.016
 	var tr := Vector3(sin(_shake_t * 71.0) + sin(_shake_t * 113.0) * 0.5, sin(_shake_t * 89.0 + 1.3) + sin(_shake_t * 131.0) * 0.5, 0) * sh
 	tr.y -= _kick * 0.012
-	cam.look_at_from_position(pos + _shake_offset * 0.6 + tr, look + _shake_offset * 0.3 + tr * 0.4)
+	var eye := pos + _shake_offset * 0.6 + tr
+	var at := look + _shake_offset * 0.3 + tr * 0.4
+	var fov := 33.0
+	if _cine_blend > 0.001:
+		# yakın çekim: vuruş noktasının yanından, yavaşça dönerek ve yıkılışı izleyerek
+		var k := smoothstep(0.0, 1.0, _cine_blend)
+		var el := clampf((CINE_TIME - _cine_t) / CINE_TIME, 0.0, 1.0)
+		var ang := _cine_side * lerpf(0.85, 0.35, el)
+		var focus := _cine_focus + Vector3(0, lerpf(0.02, -0.04, el), 0)
+		var close := focus + Vector3(sin(ang), 0.2 + el * 0.16, cos(ang)) * lerpf(0.95, 1.2, el)
+		eye = eye.lerp(close + tr, k)
+		at = at.lerp(focus + tr * 0.4, k)
+		fov = lerpf(33.0, 37.0, k)
+	cam.fov = fov
+	cam.look_at_from_position(eye, at)
 	cam.rotate_object_local(Vector3.BACK, sin(_shake_t * 57.0) * sh * 0.9)
 	var ca := room.world_env.camera_attributes as CameraAttributesPractical if room.world_env.camera_attributes else null
 	if ca:
@@ -715,6 +795,7 @@ func _finish(ok := true) -> void:
 	_aim_line.visible = false
 	_aim_ring.visible = false
 	_stress_reset()
+	_end_cine()
 	Engine.time_scale = 1.0
 	_slow_t = 0.0
 	var new_record := false
@@ -1093,7 +1174,10 @@ func shatter(p: Prop) -> void:
 		_chain_t = 0.9
 		smash_changed.emit(broken_count, fallen_count, smash_wave)
 		if _chain_n >= 3:
+			Sfx.cheer()
 			toast.emit("ZİNCİR ×%d" % _chain_n, "", mini(_chain_n - 3, 3))
+			if _chain_n == 4:
+				_start_cine(pos, "MUHTEŞEM!")
 			Sfx.play_at("perfect_%d" % mini(_chain_n - 3, 7), cam.global_position + Vector3(0, -0.2, -0.4), -9.0)
 	if streak > 0:
 		streak = 0
@@ -1138,6 +1222,7 @@ func _judge_drop(p: Prop, sy: float, q: int) -> void:
 		if on_prop and q == Support.CENTER_SOLID and still:
 			streak += 1
 			perfect_total += 1
+			Sfx.cheer()
 			best_streak = maxi(best_streak, streak)
 			var bonus := ""
 			match mode:
@@ -1186,6 +1271,7 @@ func _shatter_haptic() -> void:
 # ------------------------------------------------------------------ Kır Geç (stres atma)
 func _smash_next() -> void:
 	smash_wave += 1
+	_end_cine()
 	_smash_done = false
 	_smash_home.clear()
 	for p in props:
@@ -1237,7 +1323,7 @@ func _smash_tick(delta: float) -> void:
 
 ## Dokunulan noktaya gülle fırlatır; yerçekimini hesaba katarak tam oraya nişan alır
 func throw_at(screen: Vector2) -> void:
-	if state != State.PLAYING or mode != "KIR_GEC" or _throw_cd > 0.0:
+	if state != State.PLAYING or mode != "KIR_GEC" or _throw_cd > 0.0 or _cine_t > 0.0 or _cine_blend > 0.05:
 		return
 	_throw_cd = 0.16
 	var from := cam.project_ray_origin(screen)
@@ -1245,8 +1331,10 @@ func throw_at(screen: Vector2) -> void:
 	var q := PhysicsRayQueryParameters3D.create(from, from + dir * 6.0)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	var target: Vector3 = hit["position"] if hit else from + dir * (from.z / maxf(-dir.z, 0.1))
-	var start := cam.global_position + Vector3(0, -0.16, -0.2)
-	var t := start.distance_to(target) / 7.5
+	# gülle sırayla sağdan ve soldan, geniş bir yayla gelir
+	_throw_side = -_throw_side
+	var start := cam.global_position + cam.global_basis * Vector3(_throw_side * 0.2, -0.2, -0.3)
+	var t := start.distance_to(target) / 6.5
 	var v := (target - start) / t + Vector3(0, 4.9 * t, 0)
 	var b := _iron_ball(0.036, 1.5)
 	_fx.add_child(b)
@@ -1256,6 +1344,17 @@ func throw_at(screen: Vector2) -> void:
 	get_tree().create_timer(4.0).timeout.connect(b.queue_free)
 	Sfx.play_var("whoosh", start, -6.0)
 	_haptic(10, 0.3)
+	# en iyi vuruş: kulenin yükünü taşıyan bir eşyaya nişan alındıysa sinematik çekim
+	if hit and hit["collider"] is Prop and _smash_home.has(hit["collider"]):
+		var above := 0
+		var standing := 0
+		for p in _smash_home:
+			if is_instance_valid(p) and not p.lost and p.global_position.distance_to(_smash_home[p]) < 0.06:
+				standing += 1
+				if p.global_position.y > target.y + 0.02:
+					above += 1
+		if above >= 4 and above >= int(standing * 0.4):
+			_start_cine(target, "SÜPER VURUŞ!")
 
 
 func _iron_ball(radius: float, m: float) -> RigidBody3D:

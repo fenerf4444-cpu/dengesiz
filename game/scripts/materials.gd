@@ -72,13 +72,19 @@ static func tune(m: Material) -> Material:
 		sm.alpha_scissor_threshold = 0.5
 		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		out = sm
+	elif key.begins_with("PLUSH_") and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		# Web: tüy/parlama katmanları bazı telefonlarda kumaşı bembeyaz yapıyor; sade, mat ve canlı renk
+		sm = sm.duplicate()
+		sm.roughness = 0.9
+		sm.metallic_specular = 0.2
+		out = sm
 	elif key.begins_with("PLUSH_"):
 		# minky kumaş: tüy dokusu (üç düzlemli, UV'siz), mat, kenarlarda ışığı yakalayan "sheen" (rim)
 		if _fur_n == null:
 			_fur_n = load("res://assets/textures/plush_normal.png")
 			_fur_a = load("res://assets/textures/plush_albedo.png")
 		sm = sm.duplicate()
-		sm.roughness = 1.0
+		sm.roughness = 0.86
 		sm.metallic_specular = 0.25
 		sm.normal_enabled = true
 		sm.normal_texture = _fur_n
@@ -92,8 +98,8 @@ static func tune(m: Material) -> Material:
 		sm.uv2_scale = Vector3(22, 22, 22)
 		sm.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
 		sm.rim_enabled = true
-		sm.rim = 0.55
-		sm.rim_tint = 0.75
+		sm.rim = 0.4
+		sm.rim_tint = 0.85
 		sm.backlight_enabled = true
 		sm.backlight = Color(0.12, 0.08, 0.06)
 		out = sm

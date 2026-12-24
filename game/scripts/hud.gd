@@ -98,6 +98,11 @@ var table_btn: Button
 var aim_ui: Array[Control] = []      # Kır Geç modunda gizlenen nişan/bırakma arayüzü
 var smash_ui: Control
 var smash_lbl: Label
+var _bars: Array[ColorRect] = []
+var _cine_tw: Tween
+var _cards := {}             # mod kimliği -> {button, icon_box, icon, title, sub, color, lip}
+var _menu_tws: Array[Tween] = []
+var _menu_parts: Array[Control] = []
 var _smash := false
 var _last_result := {}
 var _vig: ShaderMaterial
@@ -173,6 +178,9 @@ func clay_button(text: String, bg: Color, lip: Color, size: int, min_size: Vecto
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	b.pivot_offset = min_size / 2
 	b.button_down.connect(func():
+		Sfx.ui_tap()
+		if OS.has_feature("mobile") or OS.has_feature("web"):
+			Input.vibrate_handheld(8, 0.25)
 		var tw := b.create_tween()
 		tw.tween_property(b, "scale", Vector2(0.985, 0.935), 0.06))
 	b.button_up.connect(func():
@@ -235,35 +243,36 @@ func _build_menu() -> void:
 	menu.add_child(rec)
 	# mod kartları (alt)
 	var deck := PanelContainer.new()
-	deck.add_theme_stylebox_override("panel", clay(Color(1, 0.99, 0.96, 0.94), CREAM_LIP, 56, 14, 30))
+	deck.add_theme_stylebox_override("panel", clay(Color(1, 0.985, 0.95, 0.96), CREAM_LIP, 60, 14, 34))
 	deck.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	deck.offset_left = 40
-	deck.offset_right = -40
-	deck.offset_top = -900
-	deck.offset_bottom = -60
+	deck.offset_left = 30
+	deck.offset_right = -30
+	deck.offset_top = -910
+	deck.offset_bottom = -46
 	menu.add_child(deck)
 	var dv := VBoxContainer.new()
-	dv.add_theme_constant_override("separation", 22)
+	dv.add_theme_constant_override("separation", 20)
 	deck.add_child(dv)
-	dv.add_child(label("Mod Seç", 44, INK, f_black, HORIZONTAL_ALIGNMENT_LEFT))
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 20)
-	grid.add_theme_constant_override("v_separation", 20)
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 18)
 	dv.add_child(grid)
-	var modes := [["ZAMAN_YARISI", IC_TIMER + "  Zaman Yarışı", ORANGE, ORANGE_LIP], ["SONSUZ", IC_INF + "  Sonsuz Denge", TEAL, TEAL_LIP],
-		["DUELLO", IC_GROUP + "  2 Kişilik", SKY, SKY_LIP], ["GOREV", IC_STAR + "  Görevler", LAVENDER, LAVENDER_LIP],
-		["STRES", IC_BOLT + "  Fırtına", Color("#F2A20C"), Color("#B06F00")],
-		["KIR_GEC", IC_HAMMER + "  Kır Geç", CORAL, CORAL_LIP]]
+	var modes := [["ZAMAN_YARISI", IC_TIMER, "Zaman Yarışı", "60 saniyelik yarış", ORANGE, ORANGE_LIP],
+		["SONSUZ", IC_INF, "Sonsuz Denge", "3 can, süre yok", TEAL, TEAL_LIP],
+		["DUELLO", IC_GROUP, "2 Kişilik", "Aynı telefonda düello", SKY, SKY_LIP],
+		["GOREV", IC_STAR, "Görevler", "Sırayla açılan hedefler", LAVENDER, LAVENDER_LIP],
+		["STRES", IC_BOLT, "Fırtına", "Sarsıntı, rüzgâr, gülle", Color("#F2A20C"), Color("#B06F00")],
+		["KIR_GEC", IC_HAMMER, "Kır Geç", "Stres at, kır dök", CORAL, CORAL_LIP]]
 	for m in modes:
-		var b := clay_button(m[1], m[2], m[3], 38, Vector2(460, 120), Color.WHITE, 36)
 		var id: String = m[0]
-		b.pressed.connect(func(): _select_mode(id))
-		mode_buttons[id] = b
-		grid.add_child(b)
-	mode_desc = label("", 30, INK_SOFT, f_med, HORIZONTAL_ALIGNMENT_LEFT)
+		var card := _mode_card(id, m[1], m[2], m[3], m[4], m[5])
+		card.pressed.connect(func(): _select_mode(id))
+		mode_buttons[id] = card
+		grid.add_child(card)
+	mode_desc = label("", 29, INK_SOFT, f_med)
 	mode_desc.autowrap_mode = TextServer.AUTOWRAP_WORD
-	mode_desc.custom_minimum_size = Vector2(0, 80)
+	mode_desc.custom_minimum_size = Vector2(0, 84)
 	dv.add_child(mode_desc)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 20)
@@ -287,23 +296,129 @@ func _build_menu() -> void:
 		else:
 			play_pressed.emit(selected_mode))
 	row.add_child(play)
+	_menu_parts = [logo, deck, rec, play]
 	_build_progress()
 	_build_missions()
 	_select_mode("ZAMAN_YARISI")
+	_animate_menu()
+
+
+## Büyük simge rozeti + ad + tek satır açıklama
+func _mode_card(id: String, glyph: String, title: String, sub_text: String, color: Color, lip: Color) -> Button:
+	var b := clay_button("", CREAM, lip, 30, Vector2(465, 148), INK, 40)
+	var h := HBoxContainer.new()
+	_full(h)
+	h.offset_left = 18
+	h.offset_right = -10
+	h.offset_bottom = -10
+	h.add_theme_constant_override("separation", 16)
+	var badge := PanelContainer.new()
+	badge.custom_minimum_size = Vector2(92, 92)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var icon := label(glyph, 54, Color.WHITE, f_black)
+	badge.add_child(icon)
+	h.add_child(badge)
+	var tv := VBoxContainer.new()
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_theme_constant_override("separation", -2)
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var t := label(title, 37, INK, f_black, HORIZONTAL_ALIGNMENT_LEFT)
+	var st := label(sub_text, 23, INK_SOFT, f_med, HORIZONTAL_ALIGNMENT_LEFT)
+	st.autowrap_mode = TextServer.AUTOWRAP_WORD
+	tv.add_child(t)
+	tv.add_child(st)
+	h.add_child(tv)
+	b.add_child(h)
+	_cards[id] = {"badge": badge, "icon": icon, "title": t, "sub": st, "color": color, "lip": lip}
+	return b
 
 
 func _select_mode(id: String) -> void:
 	selected_mode = id
 	for k in mode_buttons:
 		var b: Button = mode_buttons[k]
+		var c: Dictionary = _cards[k]
 		var on: bool = k == id
-		b.modulate = Color.WHITE if on else Color(1, 1, 1, 0.55)
-		b.text = b.text.trim_suffix("  " + IC_CHECK)
-		if on:
-			b.text += "  " + IC_CHECK
+		var bg: Color = c["color"] if on else CREAM
+		var lip: Color = c["lip"]
+		for st in [["normal", bg, 10], ["hover", bg.lightened(0.04), 10], ["pressed", bg.darkened(0.04), 3]]:
+			var sb := clay(st[1], lip if on else CREAM_LIP, 40, st[2], 16 if on else 8)
+			if on:
+				sb.border_width_left = 6
+				sb.border_width_right = 6
+				sb.border_width_top = 6
+			b.add_theme_stylebox_override(st[0], sb)
+		var circle := StyleBoxFlat.new()
+		circle.set_corner_radius_all(46)
+		circle.bg_color = Color(1, 1, 1, 0.95) if on else c["color"]
+		c["badge"].add_theme_stylebox_override("panel", circle)
+		c["icon"].add_theme_color_override("font_color", c["lip"] if on else Color.WHITE)
+		c["title"].add_theme_color_override("font_color", Color.WHITE if on else INK)
+		c["sub"].add_theme_color_override("font_color", Color(1, 1, 1, 0.92) if on else INK_SOFT)
+		if on and menu.visible:
+			b.scale = Vector2(0.93, 0.93)
+			b.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(b, "scale", Vector2.ONE, 0.32)
 	mode_desc.text = Game.MODE_INFO[id]
 	if id == "GOREV":
 		_open_missions()
+
+
+## Menü her açıldığında: kartlar aşağıdan süzülür, logo sallanır, OYNA nabız gibi atar
+func _animate_menu() -> void:
+	for t in _menu_tws:
+		t.kill()
+	_menu_tws.clear()
+	if _menu_parts.is_empty():
+		return
+	var logo := _menu_parts[0]
+	var deck := _menu_parts[1]
+	var rec := _menu_parts[2]
+	var play := _menu_parts[3]
+	var enter := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	deck.offset_top = -810
+	deck.offset_bottom = 54
+	enter.tween_property(deck, "offset_top", -910.0, 0.45)
+	enter.tween_property(deck, "offset_bottom", -46.0, 0.45)
+	logo.scale = Vector2(0.7, 0.7)
+	logo.pivot_offset = Vector2(350, 150)
+	enter.tween_property(logo, "scale", Vector2.ONE, 0.55)
+	_menu_tws.append(enter)
+	var sway := create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+	sway.tween_property(logo, "rotation_degrees", -2.2, 1.7)
+	sway.tween_property(logo, "rotation_degrees", -5.0, 1.7)
+	_menu_tws.append(sway)
+	var bob := create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+	bob.tween_property(rec, "rotation_degrees", 2.0, 1.2)
+	bob.tween_property(rec, "rotation_degrees", 7.0, 1.2)
+	_menu_tws.append(bob)
+	play.pivot_offset = Vector2(190, 82)
+	var pulse := create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+	pulse.tween_property(play, "scale", Vector2(1.045, 1.045), 0.7)
+	pulse.tween_property(play, "scale", Vector2.ONE, 0.7)
+	_menu_tws.append(pulse)
+
+
+## Sinematik çekim: üstten ve alttan siyah şerit, düğmeler kenara çekilir
+func set_cinematic(on: bool) -> void:
+	if _bars.is_empty():
+		for i in 2:
+			var r := ColorRect.new()
+			r.color = Color(0.05, 0.03, 0.02)
+			r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			r.set_anchors_preset(Control.PRESET_TOP_WIDE if i == 0 else Control.PRESET_BOTTOM_WIDE)
+			add_child(r)
+			_bars.append(r)
+	if _cine_tw:
+		_cine_tw.kill()
+	var h := 210.0 if on else 0.0
+	_cine_tw = create_tween().set_parallel(true).set_ignore_time_scale(true)
+	_cine_tw.tween_property(_bars[0], "offset_bottom", h, 0.3)
+	_cine_tw.tween_property(_bars[1], "offset_top", -h, 0.3)
+	for c in play_hud.get_children():
+		if c != perfect_box:
+			_cine_tw.tween_property(c, "modulate:a", 0.0 if on else 1.0, 0.2)
 
 
 ## Üst şerit: seviye çubuğu + günün hedefi
@@ -1031,6 +1146,7 @@ func show_menu() -> void:
 	menu.visible = true
 	play_hud.visible = false
 	result.visible = false
+	_animate_menu()
 
 
 func show_play() -> void:
