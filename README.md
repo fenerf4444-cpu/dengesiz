@@ -111,6 +111,8 @@ Müzik ve bazı döngüler `tools/sounds.py` ile sentezlenir.
 `main` dalına her gönderimde:
 - `.github/workflows/deploy-web.yml` oyunu Web için derler ve `gh-pages` dalına koyar (GitHub Pages).
   `NETLIFY_AUTH_TOKEN` sırrı tanımlıysa Netlify'a da yayınlar.
+- Aynı iş, `tools/web_split.py` ile dosyaları 25 MB sınırına göre bölüp `cloudflare-pages` dalına koyar;
+  Cloudflare Pages'teki `dengesiz` projesi bu dalı izler ve yayınlar.
 - `.github/workflows/release.yml`, `gh-pages` dalındaki APK'yı Sürümler sayfasına ekler.
 
 Bir kerelik ayar: Settings → Pages → Branch: `gh-pages`, klasör `/ (root)`.

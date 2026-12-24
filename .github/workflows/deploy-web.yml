@@ -1,6 +1,6 @@
 name: Web sürümünü yayınla
 
-# main dalına her gönderimde oyunu Web için derler ve GitHub Pages'e (gh-pages dalı), sır varsa Netlify'a yayınlar.
+# main dalına her gönderimde oyunu Web için derler ve GitHub Pages'e (gh-pages dalı), Cloudflare Pages'e (cloudflare-pages dalı), sır varsa Netlify'a yayınlar.
 on:
   push:
     branches: [main]
@@ -66,6 +66,19 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "Web yayını ${GITHUB_SHA::7}"
           git push -q --force "$URL" gh-pages
+
+      - name: Cloudflare Pages dalına koy (Cloudflare bu dalı izler ve yayınlar)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          python3 tools/web_split.py build/web cfpages
+          cd cfpages
+          git init -q -b cloudflare-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Cloudflare yayını ${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" cloudflare-pages
 
       - name: Netlify'a yayınla
         env:
