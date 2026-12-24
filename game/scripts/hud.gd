@@ -993,6 +993,39 @@ func show_result(r: Dictionary, photo: Texture2D) -> void:
 	result_photo.texture = photo
 
 
+## Geri tuşu: açık bir alt pencere varsa onu kapatır
+func close_overlay() -> bool:
+	if not missions_panel.visible:
+		return false
+	missions_panel.visible = false
+	_select_mode("ZAMAN_YARISI")
+	return true
+
+
+var _hint: Label
+var _hint_tw: Tween
+
+
+## Ekranın altında kısa süreli bilgi yazısı (her ekranda görünür)
+func show_hint(text: String) -> void:
+	if _hint == null:
+		_hint = label("", 40, Color.WHITE, f_black)
+		_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		_hint.offset_top = -210
+		_hint.offset_bottom = -110
+		_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hint.add_theme_constant_override("outline_size", 20)
+		_hint.add_theme_color_override("font_outline_color", Color(0.2, 0.12, 0.08))
+		add_child(_hint)
+	_hint.text = text
+	_hint.modulate.a = 1.0
+	if _hint_tw:
+		_hint_tw.kill()
+	_hint_tw = create_tween()
+	_hint_tw.tween_interval(1.9)
+	_hint_tw.tween_property(_hint, "modulate:a", 0.0, 0.4)
+
+
 func show_menu() -> void:
 	refresh_record()
 	menu.visible = true

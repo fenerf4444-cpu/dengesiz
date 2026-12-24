@@ -83,6 +83,8 @@ ama son kontrol gerçek bir telefonda yapılmalı.
 - **Gerilim:** kule sallanınca kalp atışı, gıcırtı ve ekran kenarının kızarması; son 10 saniyede tik tak; çöküşte ağır çekim;
   kule kurtulursa "UCUZ ATLATTIN!" ve +2 saniye.
 - **Kır Geç modu:** süre ve can yok; dokunulan yere gülle fırlatıp kırılgan kuleleri yıkma, zincir sayacı.
+- **Geri tuşu:** tarayıcıda ve Android'de oyundan ana menüye döner; ana menüde iki kez basınca çıkar.
+- **Açılış görseli:** `game/assets/ui/splash.png` (web yükleme ekranında küçük kopyası `tools/splash.jpg`).
 - **Seviye ve günün hedefi:** puanla 4 yeni mekân ve 4 yeni masa açılır. Reklam, satın alma ya da ceza yok.
 
 ### Ses kaynakları

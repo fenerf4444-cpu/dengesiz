@@ -44,6 +44,7 @@ jobs:
           mkdir -p build/web
           godot --headless --path game --export-release "Web" ../build/web/index.html
           cp web_deploy/_headers web_deploy/netlify.toml build/web/
+          python3 tools/web_splash.py build/web
           ls -la build/web
 
       - name: GitHub Pages dalına koy

@@ -8,6 +8,19 @@ var _last_tap := 0.0
 var _drag_start := Vector2.ZERO
 var _dragging := false
 var shot_args := {}
+var _back_t := -100000     # menüde ilk geri basışın zamanı
+var _back_cb: JavaScriptObject
+
+## Tarayıcıda geri tuşu sayfadan çıkmasın: kullanıcı dokunduğunda geçmişe koruma kayıtları eklenir,
+## her geri basış bir kayıt tüketir ve oyuna bildirilir. (Chrome, dokunma olmadan eklenen kayıtları atlar.)
+const BACK_JS := """(function(){
+if(window.dgzInit)return;window.dgzInit=1;
+function depth(){return (history.state&&history.state.dgz)||0}
+var last=depth();
+function fill(){for(var d=depth();d<3;d++)history.pushState({dgz:d+1},'');last=depth()}
+['pointerup','touchend','keydown'].forEach(function(e){window.addEventListener(e,fill,true)});
+window.addEventListener('popstate',function(){var d=depth(),back=d<last;last=d;if(back&&window.dgzOnBack)window.dgzOnBack()});
+})()"""
 
 
 func _ready() -> void:
@@ -47,6 +60,10 @@ func _ready() -> void:
 		_build_menu_tower())
 	hud.replay_pressed.connect(func(): _on_play(game.mode, _replay_mission()))
 	hud.home_pressed.connect(_to_menu)
+	if OS.has_feature("web"):
+		_back_cb = JavaScriptBridge.create_callback(func(_args): _go_back())
+		JavaScriptBridge.eval(BACK_JS, true)
+		JavaScriptBridge.get_interface("window").dgzOnBack = _back_cb
 	if shot_args.has("shot"):
 		Shot.run(self, shot_args)
 	else:
@@ -99,6 +116,32 @@ func _to_menu() -> void:
 	hud.show_menu()
 	game.cam_offset_y = -0.2
 	_build_menu_tower()
+
+
+## Android geri tuşu
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and hud:
+		_go_back()
+
+
+## Geri: alt pencere -> kapat; oyun ya da sonuç ekranı -> ana menü; ana menüde iki kez basınca çık
+func _go_back() -> void:
+	if hud.close_overlay():
+		return
+	if game.state != Game.State.MENU:
+		_dragging = false
+		_back_t = -100000
+		_to_menu()
+		return
+	var now := Time.get_ticks_msec()
+	if now - _back_t > 2500:
+		_back_t = now
+		hud.show_hint("Çıkmak için tekrar geri bas")
+	elif OS.has_feature("web"):
+		# kalan koruma kayıtlarını da geçip önceki sayfaya dön
+		JavaScriptBridge.eval("history.go(-(((history.state&&history.state.dgz)||0)+1))", true)
+	else:
+		get_tree().quit()
 
 
 func _build_menu_tower() -> void:
