@@ -39,12 +39,32 @@ func _ready() -> void:
 	game.goal_changed.connect(hud.set_goal)
 	game.stress_alert.connect(hud.set_alert)
 	game.perfect.connect(hud.show_perfect)
+	game.toast.connect(hud.show_toast)
+	game.smash_changed.connect(hud.set_smash)
+	hud.finish_pressed.connect(func(): game._finish(true))
+	hud.place_changed.connect(func(e, t):
+		game.set_place(e, t)
+		_build_menu_tower())
 	hud.replay_pressed.connect(func(): _on_play(game.mode, _replay_mission()))
 	hud.home_pressed.connect(_to_menu)
 	if shot_args.has("shot"):
 		Shot.run(self, shot_args)
 	else:
+		if Save.selected("env") != "MUTFAK" or Save.selected("table") != "CEVIZ_MASA":
+			game.set_place(Save.selected("env"), Save.selected("table"))
 		_build_menu_tower()
+
+
+var _tension := 0.0
+
+
+func _process(_d: float) -> void:
+	var t := 0.0
+	if game.state == Game.State.PLAYING and game.mode != "KIR_GEC" and game.tower_height > 0.3:
+		t = clampf(game.wobble * 1.6, 0.0, 1.0)
+	if absf(t - _tension) > 0.005 or (t == 0.0 and _tension != 0.0):
+		_tension = t
+		hud.set_tension(t)
 
 
 ## Görevi bitirdiysen "Tekrar Oyna" bir sonraki görevi açar
@@ -64,10 +84,17 @@ func _on_play(mode: String, mission := -1) -> void:
 	hud.show_play()
 	game.start(mode, mission)
 	hud.setup_mode(mode, game.mission)
+	if mode == "KIR_GEC":
+		hud.set_smash(0, 0, game.smash_wave)
 
 
 func _to_menu() -> void:
 	game.clear_props()
+	game._stress_reset()
+	game._aim_line.visible = false
+	game._aim_ring.visible = false
+	game._ending = false
+	game.tower_height = 0.0
 	game.state = Game.State.MENU
 	hud.show_menu()
 	game.cam_offset_y = -0.2
@@ -93,7 +120,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e is InputEventScreenTouch:
 		var t := e as InputEventScreenTouch
-		if t.pressed:
+		if t.pressed and game.mode == "KIR_GEC":
+			game.throw_at(t.position)
+		elif t.pressed:
 			var now := Time.get_ticks_msec() / 1000.0
 			if now - _last_tap < 0.3:
 				game.drop()

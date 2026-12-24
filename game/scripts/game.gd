@@ -14,6 +14,8 @@ signal goal_changed(text: String, done: bool)
 signal stress_alert(text: String, active: bool)
 signal shattered(id: String, pos: Vector3)
 signal perfect(streak: int, bonus: String)
+signal toast(title: String, sub: String, tone: int)
+signal smash_changed(broken: int, toppled: int, wave: int)
 
 enum Support { CENTER_SOLID, RISKY_OFFSET, EDGE_DANGER }
 enum State { MENU, PLAYING, RESULT }
@@ -21,8 +23,10 @@ enum State { MENU, PLAYING, RESULT }
 const POOLS := {
 	"MUTFAK": ["KITAP", "ZEYTIN_TENEKESI", "CAY_BARDAGI", "CAY_TABAGI", "CELIK_TENCERE", "CAYDANLIK", "CAM_KAVANOZ", "SEKERLIK",
 		"CEZVE", "MERDANE", "TERLIK", "NOSTALJIK_RADYO", "OYUNCAK_ORDEK", "TAHTA_KAMYON", "HARF_KUPU", "KUPA_BARDAK", "BASKET_TOPU",
-		"TOPAC", "MASA_SAATI", "PELUS_AYICIK", "PELUS_VAN_KEDISI", "PELUS_SIMIT", "PELUS_LOKUM", "PELUS_KAPLUMBAGA", "PELUS_PENGUEN",
-		"PELUS_KELOGLAN", "PELUS_MANTAR", "PELUS_TAVSAN", "PELUS_KUZU", "PELUS_AHTAPOT", "PELUS_DINOZOR", "PELUS_YUNUS"],
+		"TOPAC", "MASA_SAATI", "SEMAVER", "KUMBARA", "KARPUZ", "TAVA", "MATRUSKA", "ZEKA_KUPU", "TUGLA", "SAKSI", "GAZOZ_SISESI",
+		"KONSERVE", "YUMURTA", "RESEPSIYON_ZILI", "EKMEK", "PELUS_AYICIK", "PELUS_VAN_KEDISI", "PELUS_SIMIT", "PELUS_LOKUM",
+		"PELUS_KAPLUMBAGA", "PELUS_PENGUEN", "PELUS_KELOGLAN", "PELUS_MANTAR", "PELUS_TAVSAN", "PELUS_KUZU", "PELUS_AHTAPOT",
+		"PELUS_DINOZOR", "PELUS_YUNUS"],
 }
 ## Masa üstü (0.62 x 0.46 m): nişan her köşeye gidebilir, kenardan biraz taşabilir.
 const TABLE_HALF := Vector2(0.33, 0.245)
@@ -43,13 +47,14 @@ var _ghost_mat: StandardMaterial3D
 var time_left := 60.0
 var best := 0.0
 # --- modlar
-const MODES := ["ZAMAN_YARISI", "SONSUZ", "DUELLO", "GOREV", "STRES"]
+const MODES := ["ZAMAN_YARISI", "SONSUZ", "DUELLO", "GOREV", "STRES", "KIR_GEC"]
 const MODE_INFO := {
 	"ZAMAN_YARISI": "60 saniyede kuleyi olabildiğince yükselt.",
 	"SONSUZ": "Süre yok, 3 canın var. Masadan düşen ya da kırılan her eşya bir can götürür.",
 	"DUELLO": "Aynı telefonda sırayla oynayın. Her sıra 12 saniye; kuleden eşya düşüren kaybeder.",
 	"GOREV": "Sırayla açılan 7 görev: peluş kulesi, dört köşe, kırılmadan cam dizme ve daha fazlası.",
 	"STRES": "90 saniye. Masa sallanır, pencereden cereyan eser, yıkım güllesi gelir. Süre bitince kulenin boyu sayılır.",
+	"KIR_GEC": "Stres at! Süre yok, kural yok. Ekrana dokun, gülleyi fırlat, kuleyi yerle bir et.",
 }
 const MISSIONS := [
 	{"id": "ilk_adim", "title": "İlk Adım", "desc": "60 saniyede 0.40 m yüksekliğe ulaş.", "type": "height", "target": 0.40, "time": 60.0},
@@ -107,6 +112,30 @@ var extras: Array[Prop] = []     # tencere kapağı gibi ayrılan parçalar (can
 var streak := 0                  # art arda kusursuz yerleştirme
 var best_streak := 0
 var _haptic_t := 0
+var _haptic_amp := 0.0
+# --- 3. sürüm: darbe tepkisi, gerilim, Kır Geç
+var trauma := 0.0                # kamera sarsıntısı (0..1), karesi kadar sallar
+var _kick := 0.0                 # ağır darbede kameranın kısa inişi
+var _shake_t := 0.0
+var perfect_total := 0
+var wobble := 0.0                # kulenin sallanması (yeni bırakılan eşya sayılmaz)
+var _wob_peak := 0.0
+var _wob_t := 0.0
+var _heart_t := 0.0
+var _creak_t := 0.0
+var _tick_last := 99
+var _slow_t := 0.0
+var _sway := Vector2.ZERO
+var _sway_v := Vector2.ZERO
+var _aim_prev := Vector2.ZERO
+var smash_wave := 0
+var _smash_home := {}
+var _smash_done := false
+var _throw_cd := 0.0
+var _chain_n := 0
+var _chain_t := 0.0
+const SMASH_LEGS := ["CAY_BARDAGI", "KUPA_BARDAK", "CAM_KAVANOZ", "GAZOZ_SISESI", "KUMBARA", "KUM_SAATI", "SAKSI", "KONSERVE", "YUMURTA"]
+const SMASH_TOPS := ["KARPUZ", "KUMBARA", "SEKERLIK", "CELIK_TENCERE", "SAKSI", "KARPUZ", "SEMAVER"]
 
 
 func _ready() -> void:
@@ -146,6 +175,8 @@ func start(p_mode := "ZAMAN_YARISI", p_mission := -1) -> void:
 	peak_height = 0.0
 	streak = 0
 	best_streak = 0
+	perfect_total = 0
+	_reset_feel()
 	lives = 3
 	duel_player = 0
 	last_dropper = -1
@@ -163,7 +194,22 @@ func start(p_mode := "ZAMAN_YARISI", p_mission := -1) -> void:
 	if mode == "DUELLO":
 		turn_changed.emit(duel_player)
 	next_id = _pick()
+	if mode == "KIR_GEC":
+		_aim_line.visible = false
+		_aim_ring.visible = false
+		smash_wave = 0
+		_smash_next()
+		return
 	_spawn_held()
+
+
+## Mekân ve masa değiştir (menüden)
+func set_place(env: String, table: String) -> void:
+	clear_props()
+	room.build(env, table)
+	_table_base = Vector3.ZERO
+	Sfx.table_kind = table
+	Sfx.set_room(env)
 
 
 func _best_key() -> String:
@@ -182,6 +228,7 @@ func _pool_for(key: String) -> Array:
 
 
 func clear_props() -> void:
+	_reset_feel()
 	for p in props:
 		if is_instance_valid(p):
 			p.queue_free()
@@ -219,6 +266,16 @@ func _spawn_held(id := "") -> void:
 	_place_held()
 	held_changed.emit(id)
 	next_changed.emit(next_id)
+
+
+func _reset_feel() -> void:
+	trauma = 0.0
+	_kick = 0.0
+	wobble = 0.0
+	_wob_peak = 0.0
+	_tick_last = 99
+	_slow_t = 0.0
+	Engine.time_scale = 1.0
 
 
 func swap_held() -> void:
@@ -271,7 +328,9 @@ func drop() -> void:
 	var q := _support_quality(aim.x, aim.y, sy)
 	p.quaternion = Quaternion(held_basis)
 	_place_at(p, held_basis)
+	p.vis.rotation = Vector3.ZERO
 	p.set_held(false)
+	Sfx.play_var("whoosh", p.global_position, -20.0, clampf(pow(0.5 / maxf(p.mass, 0.05), 0.12), 0.8, 1.3))
 	p.linear_velocity = Vector3(0, -0.2, 0)
 	p.on_released()
 	if _ghost:
@@ -315,15 +374,94 @@ func _physics_process(delta: float) -> void:
 					time_changed.emit(maxf(turn_left, 0.0))
 					if turn_left <= 0.0:
 						drop()   # süre bitti: eşya olduğu yere bırakılır
+	_throw_cd = maxf(0.0, _throw_cd - delta)
+	for b in get_tree().get_nodes_in_group("gulle"):
+		b.set_meta("v0", (b as RigidBody3D).linear_velocity)
 	_measure()
+	if state == State.PLAYING and not _ending:
+		_feel(delta)
+		if mode == "KIR_GEC":
+			_smash_tick(delta)
 	if state == State.PLAYING and mode == "GOREV" and not demo_mode and not _ending:
 		_check_mission(delta)
 	if held:
 		_place_held()
+		_sway_held(delta)
 
 
 func _process(delta: float) -> void:
+	var real := delta / maxf(Engine.time_scale, 0.05)
+	if _slow_t > 0.0:
+		_slow_t -= real
+		Engine.time_scale = 0.32 if _slow_t > 0.18 else lerpf(1.0, 0.32, clampf(_slow_t / 0.18, 0.0, 1.0))
+		if _slow_t <= 0.0:
+			Engine.time_scale = 1.0
+	_shake_t += real
+	trauma = maxf(0.0, trauma - real * 1.6)
+	_kick = lerpf(_kick, 0.0, clampf(real * 9.0, 0.0, 1.0))
 	_update_camera(clampf(delta * 2.5, 0.0, 1.0))
+
+
+## Eldeki eşya sarkaç gibi salınır: nişan hızlanınca geride kalır, durunca bir iki kez sallanıp durulur
+func _sway_held(delta: float) -> void:
+	var v := (aim - _aim_prev) / maxf(delta, 0.001)
+	_aim_prev = aim
+	var want := (v * 0.35).limit_length(0.3)
+	_sway_v += ((want - _sway) * 160.0 - _sway_v * 11.0) * delta
+	_sway += _sway_v * delta
+	var tilt := held.global_basis.inverse() * Vector3(_sway.y, 0, -_sway.x) * -1.0
+	held.vis.rotation = tilt if tilt.length() > 0.002 else Vector3.ZERO
+
+
+## Gerilim: kule sallanınca kalp atışı ve gıcırtı, kurtarınca ödül; çöküşte ağır çekim; son saniyelerde tik tak
+func _feel(delta: float) -> void:
+	var w := 0.0
+	var falling := 0
+	for p: Prop in props:
+		if not is_instance_valid(p) or p.lost or p.age < 0.9:
+			continue
+		if p.global_position.y > 0.05:
+			w = maxf(w, p.angular_velocity.length() * 0.35 + p.linear_velocity.length() * 0.9)
+		if p.linear_velocity.y < -0.7:
+			falling += 1
+	wobble = lerpf(wobble, clampf(w, 0.0, 1.0), 1.0 - exp(-delta * 7.0))
+	if falling >= 3 and tower_height > 0.35 and _slow_t <= -6.0 and mode != "KIR_GEC":
+		_slow_t = 0.75
+		trauma = minf(trauma + 0.3, 1.0)
+	elif _slow_t > -10.0 and _slow_t <= 0.0:
+		_slow_t -= delta
+	if mode == "KIR_GEC" or demo_mode:
+		return
+	# az kalsın yıkılıyordu -> kurtuldu
+	if falling > 0:
+		_wob_peak = 0.0
+	_wob_peak = maxf(_wob_peak, wobble)
+	_wob_t = _wob_t + delta if wobble < 0.06 else 0.0
+	if _wob_t > 0.6:
+		if _wob_peak > 0.4 and tower_height > 0.35:
+			var bonus := ""
+			if mode in ["ZAMAN_YARISI", "STRES", "GOREV"]:
+				time_left += 2.0
+				bonus = "+2 sn"
+			toast.emit("UCUZ ATLATTIN!", bonus, 2)
+			_haptic(18, 0.4)
+		_wob_peak = 0.0
+	var last_secs := mode in ["ZAMAN_YARISI", "STRES", "GOREV"] and time_left < 5.0
+	var stress := maxf(clampf(wobble * 1.8, 0.0, 1.0) if tower_height > 0.3 else 0.0, 0.7 if last_secs else 0.0)
+	_heart_t -= delta
+	if stress > 0.25 and _heart_t <= 0.0:
+		_heart_t = lerpf(1.0, 0.55, stress)
+		Sfx.play_at("heartbeat", cam.global_position + Vector3(0, -0.1, -0.3), lerpf(-14.0, -4.0, stress))
+		_haptic(12, 0.25 * stress)
+	_creak_t -= delta
+	if wobble > 0.3 and tower_height > 0.45 and _creak_t <= 0.0:
+		_creak_t = 5.0
+		Sfx.play_var("creak", Vector3(0, tower_height * 0.4, 0), -16.0)
+	if mode in ["ZAMAN_YARISI", "STRES", "GOREV"]:
+		var sec := ceili(time_left)
+		if sec <= 10 and sec > 0 and sec != _tick_last:
+			Sfx.play_at("tick_%d" % (sec % 2), cam.global_position + Vector3(0, 0, -0.3), -8.0 if sec <= 3 else -14.0)
+		_tick_last = sec
 
 
 func surface_y_at(x: float, z: float, radius := 0.05) -> float:
@@ -434,6 +572,8 @@ func _measure() -> void:
 			# masadan düştü: sayılır ama zemine kadar düşmeye devam eder (yerde ses çıkarır, cam kırılır)
 			p.lost = true
 			fallen_count += 1
+			if mode == "KIR_GEC":
+				smash_changed.emit(broken_count, fallen_count, smash_wave)
 			streak = 0
 			_on_lost(false)
 		if p.lost:
@@ -474,7 +614,12 @@ func _update_camera(t: float) -> void:
 	cam_dist = lerpf(cam_dist, want_d, t)
 	var look := Vector3(0, cam_target_y - 0.04 + cam_offset_y, 0)
 	var pos := look + Vector3(0, 0.22 + target_top * 0.12, cam_dist)
-	cam.look_at_from_position(pos + _shake_offset * 0.6, look + _shake_offset * 0.3)
+	# sarsıntı: ağır ve sert darbe kamerayı da oynatır (karesiyle: küçük darbeler sakin kalır)
+	var sh := trauma * trauma * 0.016
+	var tr := Vector3(sin(_shake_t * 71.0) + sin(_shake_t * 113.0) * 0.5, sin(_shake_t * 89.0 + 1.3) + sin(_shake_t * 131.0) * 0.5, 0) * sh
+	tr.y -= _kick * 0.012
+	cam.look_at_from_position(pos + _shake_offset * 0.6 + tr, look + _shake_offset * 0.3 + tr * 0.4)
+	cam.rotate_object_local(Vector3.BACK, sin(_shake_t * 57.0) * sh * 0.9)
 	var ca := room.world_env.camera_attributes as CameraAttributesPractical if room.world_env.camera_attributes else null
 	if ca:
 		ca.dof_blur_far_distance = pos.distance_to(look) + 0.45
@@ -570,8 +715,12 @@ func _finish(ok := true) -> void:
 	_aim_line.visible = false
 	_aim_ring.visible = false
 	_stress_reset()
+	Engine.time_scale = 1.0
+	_slow_t = 0.0
 	var new_record := false
 	var top_h := tower_height if mode in ["ZAMAN_YARISI", "STRES"] else peak_height
+	if mode == "KIR_GEC":
+		top_h = float(broken_count)
 	if not demo_mode and mode != "DUELLO" and (ok or mode != "GOREV") and top_h > Save.best(_best_key()) + 0.001:
 		Save.set_best(_best_key(), top_h)
 		new_record = true
@@ -602,9 +751,23 @@ func _finish(ok := true) -> void:
 			r["info"] = "%s: %s %s" % [mission["title"], mission["desc"],
 				("Sıradaki görev açıldı." if mission_index + 1 < MISSIONS.size() else "Tüm görevleri bitirdin!") if ok else "Tekrar dene."]
 			r["mission"] = mission_index
+		"KIR_GEC":
+			r["headline"] = "%d kırık!" % broken_count
+			r["info"] = "%d dalga, %d kırılan ve %d devrilen eşya. %s" % [smash_wave, broken_count, fallen_count,
+				"Yeni rekor! Oh, rahatladın mı?" if new_record else "Rekor: %d. Oh, rahatladın mı?" % int(r["best"])]
 	r["badge"] = _badge(r)
 	if best_streak >= 2 and r.has("info"):
 		r["info"] = String(r["info"]) + " En uzun kusursuz seri: %d." % best_streak
+	if not demo_mode:
+		var gain := int(top_h * 90.0) + placed_count * 2 + perfect_total * 6 if mode != "KIR_GEC" else mini(broken_count, 60)
+		if new_record:
+			gain += 25
+		if Save.daily_add({"place": placed_count, "perfect": perfect_total, "break": broken_count if mode == "KIR_GEC" else 0,
+				"height": peak_height if mode != "KIR_GEC" else 0.0, "games": 1}):
+			gain += Save.DAILY_XP
+			r["daily"] = true
+		r["xp"] = gain
+		r["unlocked"] = Save.add_xp(gain)
 	game_over.emit(r)
 
 
@@ -614,6 +777,8 @@ func _badge(r: Dictionary) -> String:
 			return "Düello"
 		"GOREV":
 			return "Görev %d/%d" % [mission_index + 1, MISSIONS.size()]
+		"KIR_GEC":
+			return "Kasırga" if broken_count >= 60 else ("Yıkımcı" if broken_count >= 25 else "Sakin")
 	var h: float = r["height"]
 	if h >= 3.0: return "Denge Ustası"
 	if h >= 2.2: return "Baş Dengeci"
@@ -738,36 +903,9 @@ func _spawn_ball() -> void:
 	_pivot = Vector3(target.x, hit_y + L, target.z)
 	var ang := deg_to_rad(32.0 + 4.0 * float(_st_index / STRESS_EVENTS.size()))
 	var start := _pivot + Vector3(-sin(ang) * L, -cos(ang) * L, 0)
-	_ball = RigidBody3D.new()
-	_ball.mass = 2.2
-	var pm := PhysicsMaterial.new()
-	pm.bounce = 0.2
-	pm.friction = 0.4
-	_ball.physics_material_override = pm
-	_ball.contact_monitor = true
-	_ball.max_contacts_reported = 4
-	_ball.continuous_cd = true
-	var cs := CollisionShape3D.new()
-	var sp := SphereShape3D.new()
-	sp.radius = 0.055
-	cs.shape = sp
-	_ball.add_child(cs)
-	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.055
-	sm.height = 0.11
-	mi.mesh = sm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.22, 0.22, 0.24)
-	mat.metallic = 1.0
-	mat.roughness = 0.32
-	mi.material_override = mat
-	_ball.add_child(mi)
+	_ball = _iron_ball(0.055, 2.2)
 	add_child(_ball)
 	_ball.global_position = start
-	_ball.body_entered.connect(func(o: Node):
-		if is_instance_valid(_ball) and _ball.linear_velocity.length() > 0.3:
-			Sfx.impact("METAL", _ball.linear_velocity.length(), 2.2, _ball.global_position, _ball.get_instance_id(), _surface_mat(o)))
 	# zincir: menteşeye bağlı, uzunluğu sabit (PinJoint + mesafe korunur)
 	var anchor := StaticBody3D.new()
 	add_child(anchor)
@@ -864,19 +1002,64 @@ func _on_impact(p: Prop, speed: float, other: Node) -> void:
 		return
 	var omat := _surface_mat(other)
 	var soft: float = Prop.HARDNESS.get(omat, 1.0)
-	if p.shatters:
+	if p.shatters and not p.rehit:
 		# kırılma: eşyanın kendi dayanımı ve çarptığı yüzeyin sertliği; ağır bir cisim üstüne düşerse daha kolay
 		var need: float = Prop.BREAK_SPEED.get(p.id, 2.1) / maxf(soft, 0.05)
-		if other is Prop and (other as Prop).mass > p.mass * 6.0:
-			need *= 0.72
+		if other is RigidBody3D and (other as RigidBody3D).mass > p.mass * 6.0:
+			need *= 0.8
 		if speed > need:
 			shatter(p)
 			return
 	var mat := "BALL" if p.id == "BASKET_TOPU" else p.sound
 	Sfx.impact(mat, speed, p.mass, p.global_position, p.get_instance_id(), omat)
 	p.on_impact(speed, omat)
-	if speed * soft > 1.2 and p.global_position.y > -0.3:
-		_haptic(int(clampf(speed * 8.0, 10.0, 35.0)), clampf(speed / 4.0, 0.2, 0.8))
+	_react(p, speed, omat, soft)
+
+
+## Darbeye fiziksel tepki. Her şey çarpma enerjisinden (½·m·v²) ve iki malzemeden türer:
+## toz/kıvılcım/kırıntı, kamera sarsıntısı, masadan komşu eşyalara geçen titreşim, telefon titreşimi.
+func _react(p: Prop, speed: float, omat: String, soft: float) -> void:
+	var own: float = Prop.HARDNESS.get(p.sound, 1.0)
+	var hard := minf(soft, own)
+	var energy := 0.5 * p.mass * speed * speed
+	var k := clampf(sqrt(energy) * 0.62, 0.0, 1.0)       # 2.6 J -> 1.0
+	var on_floor := p.global_position.y < -0.3
+	var at := p.contact_pos if p.contact_pos != Vector3.INF and p.contact_pos.distance_to(p.global_position) < 0.6 else p.global_position
+	if speed > 0.6 and k > 0.08:
+		if omat == "TABLE" or omat == "FLOOR" or omat == "STONE":
+			var foot := Vector3(p.global_position.x, at.y, p.global_position.z)
+			Fx.dust(_fx, foot, p.half_width, k, Color(0.93, 0.87, 0.78))
+		if p.sound == "PLUSH" and speed > 1.0:
+			Fx.bits(_fx, at, 0.4, Color(1, 0.98, 0.95), true)
+		elif p.sound in ["STONE", "BREAD"] and speed > 0.9:
+			Fx.bits(_fx, at, k, Color("#a5553a") if p.id == "TUGLA" else (Color("#c98f4c") if p.sound == "BREAD" else Color("#8d8a82")))
+		elif p.sound in ["METAL", "TIN"] and omat in ["METAL", "TIN", "STONE", "FLOOR"] and speed > 1.9:
+			Fx.sparks(_fx, at, k)
+	var shake := k * hard * (0.35 if on_floor else 0.62)
+	trauma = clampf(maxf(trauma, shake), 0.0, 1.0)
+	_kick = maxf(_kick, k * hard * (0.3 if on_floor else 1.0))
+	if not on_floor and energy > 0.7 and not p.rehit:
+		_table_ring(p, k * hard)
+	# telefon titreşimi: sert malzeme kısa ve keskin, yumuşak malzeme uzun ve hafif
+	if k > 0.06:
+		_haptic(int(lerpf(34.0, 9.0, hard) + 26.0 * k), clampf((0.18 + 0.82 * k) * lerpf(0.45, 1.0, hard) * (0.6 if on_floor else 1.0), 0.08, 1.0))
+
+
+## Ağır eşya masaya vurunca masa titrer: yakındaki hafif eşyalar minicik zıplar, bardaklar tıngırdar
+func _table_ring(src: Prop, k: float) -> void:
+	var rung := 0
+	for q: Prop in props:
+		if q == src or not is_instance_valid(q) or q.lost or q.freeze or q.age < 0.5 or q.mass > 0.7:
+			continue
+		var d := q.global_position.distance_to(src.global_position)
+		var a := k * clampf(1.0 - d / 0.6, 0.0, 1.0)
+		if a < 0.12:
+			continue
+		q.sleeping = false
+		q.linear_velocity += Vector3(0, a * 0.09, 0)
+		if rung < 2 and q.sound in ["GLASS", "CERAMIC"]:
+			rung += 1
+			Sfx.play_var("glass_tink", q.global_position, lerpf(-24.0, -12.0, a), 1.1)
 
 
 func _surface_mat(other: Node) -> String:
@@ -886,6 +1069,8 @@ func _surface_mat(other: Node) -> String:
 		return "FLOOR"
 	if other is Prop:
 		return (other as Prop).sound
+	if other and other.has_meta("mat"):
+		return String(other.get_meta("mat"))
 	return "WOOD"
 
 
@@ -896,10 +1081,20 @@ func shatter(p: Prop) -> void:
 	props.erase(p)
 	p.queue_free()
 	Shards.spawn(_fx, id, pos, vel, _rng)
-	Sfx.shatter(Catalog.DATA[id][5], pos)
+	Sfx.shatter(id, pos)
 	shattered.emit(id, pos)
 	broken_count += 1
-	_haptic(55, 0.9)
+	Fx.dust(_fx, pos, p.half_width, 0.7, Color(1, 1, 1))
+	trauma = clampf(trauma + 0.34, 0.0, 0.85)
+	_kick = maxf(_kick, 0.5)
+	_shatter_haptic()
+	if mode == "KIR_GEC":
+		_chain_n = _chain_n + 1 if _chain_t > 0.0 else 1
+		_chain_t = 0.9
+		smash_changed.emit(broken_count, fallen_count, smash_wave)
+		if _chain_n >= 3:
+			toast.emit("ZİNCİR ×%d" % _chain_n, "", mini(_chain_n - 3, 3))
+			Sfx.play_at("perfect_%d" % mini(_chain_n - 3, 7), cam.global_position + Vector3(0, -0.2, -0.4), -9.0)
 	if streak > 0:
 		streak = 0
 	# masadan düşüp yerde kırılan eşya zaten "düştü" sayıldı: ikinci kez can götürmez
@@ -942,6 +1137,7 @@ func _judge_drop(p: Prop, sy: float, q: int) -> void:
 			print("JUDGE ", pr.id, " on_prop=", on_prop, " q=", q, " still=", still, " d=", Vector2(pr.global_position.x, pr.global_position.z).distance_to(at), " w=", pr.angular_velocity.length())
 		if on_prop and q == Support.CENTER_SOLID and still:
 			streak += 1
+			perfect_total += 1
 			best_streak = maxi(best_streak, streak)
 			var bonus := ""
 			match mode:
@@ -965,12 +1161,143 @@ func _judge_drop(p: Prop, sy: float, q: int) -> void:
 			streak = 0)
 
 
+## Zayıf titreşim güçlünün üstüne yazamaz; güçlü olan her zaman hissedilir
 func _haptic(ms: int, amp: float) -> void:
-	if demo_mode:
+	if demo_mode or state == State.MENU:
 		return
 	var now := Time.get_ticks_msec()
-	if now - _haptic_t < 60:
+	if now - _haptic_t < 70 and amp <= _haptic_amp + 0.1:
 		return
 	_haptic_t = now
+	_haptic_amp = amp
 	if OS.has_feature("mobile") or OS.has_feature("web"):
 		Input.vibrate_handheld(ms, amp)
+
+
+## Kırılma: tek uzun titreşim yerine "çat - tın tın" gibi üç parça
+func _shatter_haptic() -> void:
+	_haptic(38, 1.0)
+	for t in [0.075, 0.13]:
+		get_tree().create_timer(t).timeout.connect(func():
+			_haptic_amp = 0.0
+			_haptic(9, 0.45))
+
+
+# ------------------------------------------------------------------ Kır Geç (stres atma)
+func _smash_next() -> void:
+	smash_wave += 1
+	_smash_done = false
+	_smash_home.clear()
+	for p in props:
+		if is_instance_valid(p):
+			p.queue_free()
+	props.clear()
+	for e in extras:
+		if is_instance_valid(e):
+			e.queue_free()
+	extras.clear()
+	var floors := mini(2 + smash_wave / 2, 4)
+	var y := 0.001
+	for f in floors:
+		var leg: String = SMASH_LEGS[_rng.randi() % SMASH_LEGS.size()]
+		var first: Prop = null
+		for x in ([-0.105, 0.105] if f > 0 or smash_wave < 3 else [-0.105, 0.0, 0.105]):
+			for z in [-0.07, 0.07]:
+				first = place_static(leg, Vector3(x, y, z), Vector3(0, _rng.randf_range(0, 360) if leg != "KUMBARA" else 0.0, 0))
+		y += first.top_extent + 0.001
+		var board := place_static("KLASOR", Vector3(0, y, 0), Vector3(0, 0, 0))
+		y += board.top_extent + 0.001
+	place_static(SMASH_TOPS[_rng.randi() % SMASH_TOPS.size()], Vector3(0, y, 0))
+	for x in [-0.25, 0.25]:
+		place_static(SMASH_LEGS[_rng.randi() % SMASH_LEGS.size()], Vector3(x, 0.001, _rng.randf_range(-0.05, 0.12)))
+	for p in props:
+		_smash_home[p] = p.global_position
+	smash_changed.emit(broken_count, fallen_count, smash_wave)
+	if smash_wave > 1:
+		toast.emit("DALGA %d" % smash_wave, "", 1)
+
+
+func _smash_tick(delta: float) -> void:
+	_chain_t -= delta
+	if _chain_t <= 0.0:
+		_chain_n = 0
+	if _smash_done:
+		return
+	var standing := 0
+	for p in _smash_home:
+		if is_instance_valid(p) and not p.lost and p.global_position.distance_to(_smash_home[p]) < 0.06:
+			standing += 1
+	if standing <= int(_smash_home.size() * 0.2):
+		_smash_done = true
+		_slow_t = 0.6
+		get_tree().create_timer(2.0).timeout.connect(func():
+			if state == State.PLAYING and mode == "KIR_GEC" and not _ending:
+				_smash_next())
+
+
+## Dokunulan noktaya gülle fırlatır; yerçekimini hesaba katarak tam oraya nişan alır
+func throw_at(screen: Vector2) -> void:
+	if state != State.PLAYING or mode != "KIR_GEC" or _throw_cd > 0.0:
+		return
+	_throw_cd = 0.16
+	var from := cam.project_ray_origin(screen)
+	var dir := cam.project_ray_normal(screen)
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * 6.0)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	var target: Vector3 = hit["position"] if hit else from + dir * (from.z / maxf(-dir.z, 0.1))
+	var start := cam.global_position + Vector3(0, -0.16, -0.2)
+	var t := start.distance_to(target) / 7.5
+	var v := (target - start) / t + Vector3(0, 4.9 * t, 0)
+	var b := _iron_ball(0.036, 1.5)
+	_fx.add_child(b)
+	b.global_position = start
+	b.linear_velocity = v
+	b.angular_velocity = Vector3(-18, 0, 0)
+	get_tree().create_timer(4.0).timeout.connect(b.queue_free)
+	Sfx.play_var("whoosh", start, -6.0)
+	_haptic(10, 0.3)
+
+
+func _iron_ball(radius: float, m: float) -> RigidBody3D:
+	var b := RigidBody3D.new()
+	b.mass = m
+	b.set_meta("mat", "METAL")
+	b.set_meta("v0", Vector3.ZERO)
+	b.add_to_group("gulle")
+	var pm := PhysicsMaterial.new()
+	pm.bounce = 0.2
+	pm.friction = 0.4
+	b.physics_material_override = pm
+	b.contact_monitor = true
+	b.max_contacts_reported = 4
+	b.continuous_cd = true
+	var cs := CollisionShape3D.new()
+	var sp := SphereShape3D.new()
+	sp.radius = radius
+	cs.shape = sp
+	b.add_child(cs)
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 2.0
+	mi.mesh = sm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.22, 0.22, 0.24)
+	mat.metallic = 1.0
+	mat.roughness = 0.32
+	mi.material_override = mat
+	b.add_child(mi)
+	b.body_entered.connect(_ball_hit.bind(b))
+	return b
+
+
+func _ball_hit(o: Node, b: RigidBody3D) -> void:
+	var v0: Vector3 = b.get_meta("v0")
+	var v := v0.length()
+	if v > 0.4:
+		Sfx.impact("METAL", v * 0.7, b.mass, b.global_position, b.get_instance_id(), _surface_mat(o))
+		trauma = clampf(maxf(trauma, v * 0.07), 0.0, 0.7)
+	if o is Prop:
+		var rel := (v0 - (o as Prop)._last_vel).length()
+		if rel > 0.3:
+			_on_impact(o as Prop, rel, b)

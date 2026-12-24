@@ -7,7 +7,8 @@ static var _fur_n: Texture2D
 static var _fur_a: Texture2D
 
 const CLEARCOAT := ["porcelain", "enamel_red", "enamel_white", "mug_print", "saucer_top", "clock_face", "clock_shell",
-	"rocket_white", "duck_yellow", "duck_beak", "top_red", "top_yel", "top_blue", "radio_shell", "truck_cab"]
+	"rocket_white", "duck_yellow", "duck_beak", "top_red", "top_yel", "top_blue", "radio_shell", "truck_cab",
+	"pig_pink", "pig_dark", "pig_eye", "matruska"]
 
 
 ## Fırçalanmış metal (tencere, teneke): dönüş yönünde uzayan parlama
@@ -34,6 +35,16 @@ static func tune(m: Material) -> Material:
 	var sm := m as StandardMaterial3D
 	if key.begins_with("GLASS_clear"):
 		out = glass()
+	elif key.begins_with("GLASS_bottle"):
+		sm = sm.duplicate()
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.albedo_color = Color(0.1, 0.42, 0.24, 0.55)
+		sm.roughness = 0.03
+		sm.metallic_specular = 0.9
+		sm.rim_enabled = true
+		sm.rim = 0.5
+		sm.render_priority = 2
+		out = sm
 	elif key.begins_with("GLASS_"):
 		sm = sm.duplicate()
 		sm.roughness = 0.04

@@ -2,11 +2,13 @@ extends Node
 ## Ses motoru: malzemeye göre darbe sesleri (hız -> ses şiddeti & parlaklık, kütle -> perde),
 ## 3D konumlu çalma havuzu, odaya göre yankı veriyolu, kırılma ve müzik.
 
-const POOL := 14
+const POOL := 20
 var _players: Array[AudioStreamPlayer3D] = []
 var _next := 0
 var _streams := {}
 var _music: AudioStreamPlayer
+var _variants := {}
+var _last := {}
 var _recent := {}           # aynı gövdeden art arda tetiklenmeyi sınırla
 var table_kind := "CEVIZ_MASA"
 
@@ -105,43 +107,70 @@ func _play(name: String, pos: Vector3, db: float, pitch: float) -> void:
 	p.play()
 
 
+## name_0, name_1... çeşitlerinden birini seçer; aynı kayıt üst üste çalmaz (makineli tüfek etkisi olmaz)
+func pick(base: String) -> String:
+	if not _variants.has(base):
+		var n := 0
+		while ResourceLoader.exists("res://assets/sounds/%s_%d.wav" % [base, n]):
+			n += 1
+		_variants[base] = n
+	var count: int = _variants[base]
+	if count <= 0:
+		return base
+	var i := randi() % count
+	if count > 1 and _last.get(base, -1) == i:
+		i = (i + 1) % count
+	_last[base] = i
+	return "%s_%d" % [base, i]
+
+
+func play_var(base: String, pos: Vector3, db: float, pitch := 1.0) -> void:
+	_play(pick(base), pos, db, pitch * randf_range(0.96, 1.04))
+
+
 ## Darbe: hız (m/s), kütle (kg), malzeme, çarpılan yüzey (TABLE, FLOOR ya da diğer eşyanın malzemesi).
-## Sert darbe -> "hard" örnek, daha parlak & yüksek. Yumuşak yüzey (peluş, lastik) sesi boğar.
+## Hafif ve sert kayıt katmanları hıza göre karışır; altına masanın/zeminin gövde sesi eklenir.
 func impact(material: String, speed: float, mass: float, pos: Vector3, key: int, surface := "TABLE") -> void:
 	var now := Time.get_ticks_msec()
 	if _recent.get(key, 0) > now - 70:
 		return
+	if _recent.size() > 200:
+		_recent.clear()
 	_recent[key] = now
 	var soft: float = Prop.HARDNESS.get(surface, 1.0)
 	var eff := speed * lerpf(0.35, 1.0, soft)
-	var hard := eff > 1.4
-	var v := randi() % 3
-	var name := "hit_%s_%s_%d" % [material.to_lower(), "hard" if hard else "soft", v]
-	if material == "SQUEAK":
-		name = "squeak"
-	elif material == "BALL":
-		name = "ball_bounce_%d" % (v % 2)
-	elif material in ["GLASS", "CERAMIC"] and surface in ["GLASS", "CERAMIC"] and speed < 1.5:
-		# cam cama / porselene hafifçe değerse ince "tın"
-		name = "glass_tink_%d" % (v % 2)
-	var db := clampf(linear_to_db(clampf(eff / 3.0, 0.03, 1.4)), -34.0, 3.0)
+	var db := clampf(linear_to_db(clampf(eff / 2.6, 0.03, 1.5)), -34.0, 3.5)
 	if surface == "PLUSH":
 		db -= 9.0   # peluşa düşen her şey boğuk
 	# ağır nesne daha pes, hafif nesne daha tiz (boyut ~ kütle^(1/3))
-	var pitch := clampf(pow(0.4 / maxf(mass, 0.02), 0.11) * randf_range(0.95, 1.05), 0.6, 1.6)
-	_play(name, pos, db, pitch)
-	if material == "PLUSH":
+	var pitch := clampf(pow(0.4 / maxf(mass, 0.02), 0.09) * randf_range(0.96, 1.04), 0.7, 1.4)
+	if material == "SQUEAK":
+		_play("squeak", pos, db, pitch)
+	elif material == "BALL":
+		_play(pick("ball_bounce"), pos, db, randf_range(0.95, 1.05))
+	elif material in ["GLASS", "CERAMIC"] and surface in ["GLASS", "CERAMIC"] and speed < 1.5:
+		_play(pick("glass_tink"), pos, db, pitch)
+	else:
+		var m := material.to_lower()
+		var h := smoothstep(0.7, 1.7, eff)      # 0 = yalnız hafif katman, 1 = yalnız sert katman
+		if h < 0.95:
+			_play(pick("hit_%s_soft" % m), pos, db + linear_to_db(sqrt(1.0 - h)), pitch)
+		if h > 0.05:
+			_play(pick("hit_%s_hard" % m), pos, db + linear_to_db(sqrt(h)), pitch)
+	if material == "PLUSH" and speed < 1.5:
 		return
 	if surface == "TABLE" and speed > 0.5:
-		_play("table_%s" % table_kind.to_lower(), pos, db - 6.0 + clampf(mass, 0.0, 3.0) * 2.0, randf_range(0.94, 1.04) * clampf(pow(1.0 / maxf(mass, 0.1), 0.05), 0.85, 1.15))
+		_play(pick("table_%s" % table_kind.to_lower()), pos, db - 6.0 + clampf(mass, 0.0, 3.0) * 2.5, randf_range(0.94, 1.04) * clampf(pow(1.0 / maxf(mass, 0.1), 0.05), 0.85, 1.15))
 	elif surface == "FLOOR" and speed > 0.4:
 		# zemin: ağır eşya daha tok ve gür
-		_play("floor_thud_%d" % (randi() % 3), pos, db - 3.0 + clampf(mass, 0.0, 3.0) * 2.5, randf_range(0.92, 1.05) * clampf(pow(0.5 / maxf(mass, 0.05), 0.08), 0.8, 1.25))
+		_play(pick("floor_thud"), pos, db - 3.0 + clampf(mass, 0.0, 3.0) * 2.5, randf_range(0.92, 1.05) * clampf(pow(0.5 / maxf(mass, 0.05), 0.08), 0.8, 1.25))
 
 
-func shatter(material: String, pos: Vector3) -> void:
-	var kind := "glass" if material == "GLASS" else "ceramic"
-	_play("shatter_%s_%d" % [kind, randi() % 2], pos, 2.0, randf_range(0.95, 1.06))
+func shatter(id: String, pos: Vector3) -> void:
+	var kind: String = {"KARPUZ": "melon", "YUMURTA": "egg"}.get(id, "glass" if Catalog.DATA[id][5] == "GLASS" else "ceramic")
+	_play(pick("shatter_" + kind), pos, 3.0, randf_range(0.93, 1.07))
+	if id == "KUMBARA":
+		_play(pick("coins"), pos, 0.0, randf_range(0.97, 1.03))
 
 
 func music(on: bool) -> void:

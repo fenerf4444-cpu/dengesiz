@@ -1,0 +1,32 @@
+name: Android APK sürümü
+
+# gh-pages dalındaki imzalı test APK'sını Sürümler (Releases) sayfasına ekler.
+on:
+  push:
+    branches: [main]
+    paths: ["game/export_presets.cfg", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+      - name: Sürümü oluştur ya da APK'yı güncelle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          V="v$(cat VERSION)"
+          if gh release view "$V" >/dev/null 2>&1; then
+            gh release upload "$V" dengesiz.apk --clobber
+          else
+            gh release create "$V" dengesiz.apk --target main --title "Dengesiz $V" \
+              --notes "Android için test sürümü (APK). Telefonda açıp 'bilinmeyen kaynaklardan yükle' iznini vererek kurabilirsiniz."
+          fi

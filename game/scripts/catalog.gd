@@ -1,5 +1,5 @@
 extends Node
-## Dengesiz nesne kataloğu: 51 Türkiye temalı nesnenin (13 peluş mini bebek dahil) fiziksel verileri.
+## Dengesiz nesne kataloğu: 64 Türkiye temalı nesnenin (13 peluş mini bebek dahil) fiziksel verileri.
 ## Kütle (kg), sürtünme (statik ~ Coulomb), sekme, ses malzemesi, kırılganlık.
 
 enum Cat { MUTFAK, OYUNCAK, TAMIRHANE, OFIS, PELUS }
@@ -46,6 +46,19 @@ const DATA := {
 	"KALEMLIK": ["Delikli Kalemlik", Cat.OFIS, 0.20, 0.45, 0.10, "METAL", false, true],
 	"SILGI": ["Sınav Silgisi", Cat.OFIS, 0.02, 0.85, 0.20, "RUBBER", false, false],
 	"BANT_RULOSU": ["Bant Rulosu", Cat.OFIS, 0.08, 0.60, 0.20, "PAPER", false, true],
+	"SEMAVER": ["Pirinç Semaver", Cat.MUTFAK, 2.40, 0.42, 0.06, "METAL", false, true],
+	"KUMBARA": ["Domuzcuk Kumbara", Cat.OYUNCAK, 0.42, 0.42, 0.08, "CERAMIC", true, true],
+	"KARPUZ": ["Yarım Karpuz", Cat.MUTFAK, 1.90, 0.62, 0.04, "MELON", true, false],
+	"TAVA": ["Döküm Tava", Cat.MUTFAK, 1.35, 0.50, 0.05, "METAL", false, false],
+	"MATRUSKA": ["Matruşka", Cat.OYUNCAK, 0.16, 0.45, 0.12, "WOOD", false, true],
+	"ZEKA_KUPU": ["Zekâ Küpü", Cat.OYUNCAK, 0.10, 0.42, 0.12, "PLASTIC", false, false],
+	"TUGLA": ["Tuğla", Cat.TAMIRHANE, 2.10, 0.85, 0.03, "STONE", false, false],
+	"SAKSI": ["Kaktüs Saksısı", Cat.OFIS, 0.46, 0.70, 0.04, "CERAMIC", true, false],
+	"GAZOZ_SISESI": ["Cam Gazoz Şişesi", Cat.MUTFAK, 0.44, 0.38, 0.08, "GLASS", true, false],
+	"KONSERVE": ["Salça Konservesi", Cat.MUTFAK, 0.88, 0.42, 0.05, "TIN", false, false],
+	"YUMURTA": ["Rafadan Yumurta", Cat.MUTFAK, 0.10, 0.45, 0.05, "CERAMIC", true, false],
+	"RESEPSIYON_ZILI": ["Resepsiyon Zili", Cat.OFIS, 0.28, 0.50, 0.06, "METAL", false, true],
+	"EKMEK": ["Köy Ekmeği", Cat.MUTFAK, 0.50, 0.80, 0.03, "BREAD", false, false],
 	# peluşlar: hafif, kumaş -> yüksek sürtünme, neredeyse hiç sekmez, darbede ezilip geri şişer
 	"PELUS_AYICIK": ["Peluş Ayıcık", Cat.PELUS, 0.14, 0.92, 0.04, "PLUSH", false, false],
 	"PELUS_VAN_KEDISI": ["Peluş Van Kedisi", Cat.PELUS, 0.16, 0.92, 0.04, "PLUSH", false, false],

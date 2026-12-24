@@ -32,6 +32,7 @@ func build(p_env := "MUTFAK", p_table := "CEVIZ_MASA") -> void:
 	env_id = p_env
 	table_style = p_table
 	for c in get_children():
+		remove_child(c)
 		c.queue_free()
 	_environment()
 	_lights()

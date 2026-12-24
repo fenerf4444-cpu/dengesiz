@@ -1,13 +1,13 @@
-name: Web sürümünü Netlify'a yayınla
+name: Web sürümünü yayınla
 
-# main dalına her gönderimde oyunu Web için derler ve Netlify'a yayınlar.
+# main dalına her gönderimde oyunu Web için derler ve GitHub Pages'e (gh-pages dalı), sır varsa Netlify'a yayınlar.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: netlify-web
@@ -45,6 +45,27 @@ jobs:
           godot --headless --path game --export-release "Web" ../build/web/index.html
           cp web_deploy/_headers web_deploy/netlify.toml build/web/
           ls -la build/web
+
+      - name: GitHub Pages dalına koy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          test -s build/web/index.pck && test -s build/web/index.wasm
+          URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          rm -rf pages && mkdir pages && cd pages
+          git init -q -b gh-pages
+          # APK yalnızca elle güncellenir; web dosyaları yenilenirken korunur
+          if git fetch -q --depth 1 "$URL" gh-pages; then
+            git checkout -q FETCH_HEAD -- dengesiz.apk VERSION 2>/dev/null || true
+          fi
+          cp -r ../build/web/. .
+          rm -f _headers netlify.toml
+          touch .nojekyll
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Web yayını ${GITHUB_SHA::7}"
+          git push -q --force "$URL" gh-pages
 
       - name: Netlify'a yayınla
         env:

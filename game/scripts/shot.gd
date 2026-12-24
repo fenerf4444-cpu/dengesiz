@@ -47,6 +47,49 @@ static func run(m: Node, args: Dictionary) -> void:
 			await PhysLab.realism(game)
 			m.get_tree().quit()
 			return
+		"smashtest":
+			await _smashtest(m, game, hud)
+			m.get_tree().quit()
+			return
+		"smash":
+			hud.show_play()
+			game.start("KIR_GEC")
+			game.smash_wave = 2
+			game._smash_next()
+			hud.setup_mode("KIR_GEC", {})
+			await _wait(game, 1.2)
+			for q in [Vector2(270, 440), Vector2(300, 600), Vector2(240, 740), Vector2(330, 850), Vector2(160, 850)]:
+				game.throw_at(q * hud.get_viewport().get_visible_rect().size / Vector2(540, 1170))
+				await _wait(game, 0.24)
+			await _wait(game, 0.1)
+		"caydanlik":
+			var k := game.place_static("CAYDANLIK", Vector3(0, 0.002, 0), Vector3.ZERO)
+			if args.has("nosteam"):
+				k._steam.visible = false
+			hud.visible = false
+			await _wait(game, 2.0)
+			if args.has("dump"):
+				var mm: RID = k._steam.get_base()
+				for i in 26:
+					print("P ", RenderingServer.multimesh_instance_get_color(mm, i), " ", RenderingServer.multimesh_instance_get_transform(mm, i))
+		"darbe":
+			# ağır eşya 35 cm'den masaya: toz + sarsıntı anı
+			game.place_static("CAY_BARDAGI", Vector3(-0.2, 0.002, 0.08), Vector3.ZERO)
+			hud.visible = false
+			await _wait(game, 1.0)
+			game.place_static("TUGLA", Vector3(0.05, 0.35, 0.05), Vector3(0, 20, 0))
+			await _wait(game, float(args.get("t", "0.6")))
+		"yeni":
+			var spots := {"SEMAVER": Vector3(-0.2, 0, -0.12), "TUGLA": Vector3(0.2, 0, -0.13), "SAKSI": Vector3(0.2, 0.06, -0.13), "KARPUZ": Vector3(0.0, 0, -0.1),
+				"EKMEK": Vector3(0.18, 0, 0.0), "GAZOZ_SISESI": Vector3(-0.07, 0, -0.02), "KONSERVE": Vector3(-0.17, 0, 0.02), "KUMBARA": Vector3(0.02, 0, 0.05),
+				"MATRUSKA": Vector3(-0.25, 0, 0.1), "YUMURTA": Vector3(-0.1, 0, 0.12), "ZEKA_KUPU": Vector3(0.12, 0, 0.12), "RESEPSIYON_ZILI": Vector3(0.24, 0, 0.13)}
+			for id in spots:
+				game.place_static(id, spots[id] + Vector3(0, 0.002, 0), Vector3(0, -18 if id != "ZEKA_KUPU" else 25, 0))
+			hud.visible = false
+			await _wait(game, 1.0)
+		"oda":
+			game.set_place(String(args.get("env", "OFIS")), String(args.get("table", "MERMER_TEZGAH")))
+			await _gameplay(game, hud)
 		"jittertest":
 			await PhysLab.run(game, String(args.get("ids", "")))
 			m.get_tree().quit()
@@ -60,8 +103,18 @@ static func run(m: Node, args: Dictionary) -> void:
 			DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/ui/icons"))
 			hud.show_play()
 			hud.next_view.size = Vector2i(256, 232)
-			for id in Catalog.ids():
+			await _wait(game, 0.3)
+			var part := int(args.get("from", "0")) + int(args.get("part", "0"))      # --part=0/1: işi iki sürece böl
+			for n in range(part, Catalog.ids().size(), 2 if args.has("part") else 1):
+				var id: String = Catalog.ids()[n]
+				if args.has("ids") and not id in String(args["ids"]).split(","):
+					continue
 				hud.set_next(id, true)
+				if args.has("opaque"):       # cam: arkasını kıran shader saydam zeminde siyah çıkar
+					hud.next_view.transparent_bg = false
+					for c in hud.next_view.find_children("*", "WorldEnvironment", true, false):
+						c.environment.background_mode = Environment.BG_COLOR
+						c.environment.background_color = Color(1.0, 0.985, 0.95)
 				for k in 4:
 					await RenderingServer.frame_post_draw
 				var img := hud.next_view.get_texture().get_image()
@@ -581,3 +634,36 @@ static func _capture(m: Node, out: String) -> void:
 	var img := m.get_viewport().get_texture().get_image()
 	img.save_png(out)
 	print("SHOT saved ", out, " ", img.get_size())
+
+
+## Kır Geç: her dalgayı dokunuşlarla yıkar; kule atıştan önce kendiliğinden yıkılmamalı/kırılmamalı
+static func _smashtest(m: Node, game: Game, hud: Hud) -> void:
+	hud.show_play()
+	game.start("KIR_GEC")
+	hud.setup_mode("KIR_GEC", {})
+	for w in 5:
+		var n := game._smash_home.size()
+		var b0 := game.broken_count
+		var f0 := game.fallen_count
+		await _wait(game, 2.0)
+		var drift := 0.0
+		for p in game._smash_home:
+			if is_instance_valid(p):
+				drift = maxf(drift, p.global_position.distance_to(game._smash_home[p]))
+		print("SMASH dalga=", game.smash_wave, " esya=", n, " atissiz_kirik=", game.broken_count - b0, " atissiz_dusen=", game.fallen_count - f0, " kayma_mm=%.1f" % (drift * 1000.0), " h=%.2f" % game.tower_height)
+		var shots := 0
+		while not game._smash_done and shots < 60:
+			var best: Prop = null
+			for p in game._smash_home:
+				if is_instance_valid(p) and not p.lost and p.global_position.distance_to(game._smash_home[p]) < 0.06:
+					if best == null or randf() < 0.3:
+						best = p
+			if best == null:
+				break
+			game.throw_at(game.cam.unproject_position(best.global_position + Vector3(0, best.top_extent * 0.5, 0)))
+			shots += 1
+			await _wait(game, 0.4)
+		print("SMASH dalga=", game.smash_wave, " atis=", shots, " kirik=", game.broken_count - b0, " dusen=", game.fallen_count - f0, " bitti=", game._smash_done, " parca=", Shards._alive)
+		await _wait(game, 2.4)
+	game._finish(true)
+	print("SMASH sonuc state=", game.state, " zaman_olcegi=", Engine.time_scale, " xp=", Save.xp())

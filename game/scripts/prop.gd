@@ -47,18 +47,24 @@ var _wobble_t := 0.0
 var _round := false
 var _radius := 0.03
 var _top_spinning := false
+# --- 3. sürüm: darbe noktası, yaş, aynı yüzeye ikinci vuruş (devrilme) algısı
+var contact_pos := Vector3.INF
+var age := 0.0
+var rehit := false          # bu darbe zaten temas halindeki yüzeye (devrilme, sekme)
+var _last_ang := Vector3.ZERO
 
 ## Malzeme sertliği: çarpan yüzey yumuşaksa ses kısılır, cam kırılmaz (peluşa düşen bardak sağlam kalır)
-const HARDNESS := {"PLUSH": 0.12, "RUBBER": 0.45, "SQUEAK": 0.4, "PAPER": 0.7, "WOOD": 0.9, "PLASTIC": 0.85,
+const HARDNESS := {"PLUSH": 0.12, "RUBBER": 0.45, "SQUEAK": 0.4, "PAPER": 0.7, "WOOD": 0.9, "PLASTIC": 0.85, "TIN": 1.0, "MELON": 0.55, "BREAD": 0.3,
 	"GLASS": 1.0, "CERAMIC": 1.0, "METAL": 1.0, "STONE": 1.0, "TABLE": 0.95, "FLOOR": 1.0}
 ## Kırılma hızı (m/s, sert yüzeye): ince çay bardağı en kolay, kalın kavanoz/nazar zor kırılır
 const BREAK_SPEED := {"CAY_BARDAGI": 1.7, "CAY_TABAGI": 1.9, "CAM_KAVANOZ": 2.6, "SEKERLIK": 2.2, "NAZAR_BONCUGU": 2.9,
-	"KUM_SAATI": 2.5, "KUPA_BARDAK": 2.4}
+	"KUM_SAATI": 2.5, "KUPA_BARDAK": 2.4, "KUMBARA": 2.1, "KARPUZ": 2.6, "SAKSI": 2.3, "GAZOZ_SISESI": 2.5, "YUMURTA": 1.55}
 ## Yuvarlanabilen eşyalar (yuvarlanma sesi): id -> [ses, yarıçap]
 const ROLLERS := {"KUCUK_TOP": ["roll_glass", 0.012], "BASKET_TOPU": ["roll_rubber", 0.12], "MERDANE": ["roll_wood", 0.03],
 	"ARABA_TEKERI": ["roll_rubber", 0.16], "BANT_RULOSU": ["roll_wood", 0.04], "SPREY_BOYA": ["roll_glass", 0.03],
 	"TOPAC": ["roll_wood", 0.04], "ZEYTIN_TENEKESI": ["roll_glass", 0.06], "TAHTA_KAMYON": ["roll_wood", 0.026],
-	"CAY_BARDAGI": ["roll_glass", 0.03], "CAM_KAVANOZ": ["roll_glass", 0.05], "MOTOR_YAGI": ["roll_wood", 0.05]}
+	"CAY_BARDAGI": ["roll_glass", 0.03], "CAM_KAVANOZ": ["roll_glass", 0.05], "MOTOR_YAGI": ["roll_wood", 0.05],
+	"KONSERVE": ["roll_tin", 0.043], "GAZOZ_SISESI": ["roll_glass", 0.029], "MATRUSKA": ["roll_wood", 0.039]}
 
 
 static func create(prop_id: String) -> Prop:
@@ -178,9 +184,8 @@ func _make_steam(at: Vector3) -> void:
 	sc.add_point(Vector2(1, 1.6))
 	_steam.scale_amount_curve = sc
 	var cr := Gradient.new()
-	cr.set_color(0, Color(1, 1, 1, 0.0))
-	cr.add_point(0.15, Color(1, 1, 1, 0.38))
-	cr.set_color(cr.get_point_count() - 1, Color(1, 1, 1, 0.0))
+	cr.offsets = PackedFloat32Array([0.0, 0.15, 1.0])
+	cr.colors = PackedColorArray([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.38), Color(1, 1, 1, 0.0)])
 	_steam.color_ramp = cr
 	var q := QuadMesh.new()
 	q.size = Vector2(0.045, 0.045)
@@ -188,6 +193,7 @@ func _make_steam(at: Vector3) -> void:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.billboard_keep_scale = true   # yoksa doğmamış (ölçek 0, siyah) parçacıklar tam boy leke olarak çizilir
 	m.vertex_color_use_as_albedo = true
 	m.albedo_texture = _puff_tex
 	m.albedo_color = Color(0.96, 0.95, 0.93)
@@ -216,12 +222,14 @@ func on_impact(speed: float, other_mat := "TABLE") -> void:
 	if _extra_t <= 0.0 and speed * soft > 0.32:
 		var extra := ""
 		match id:
-			"SPREY_BOYA": extra = "spray_rattle_%d" % (randi() % 2)
-			"KALEMLIK": extra = "pencil_rattle_%d" % (randi() % 2)
-			"TAKIM_CANTASI": extra = "tool_rattle_%d" % (randi() % 2)
-			"SEKERLIK": extra = "sugar_rattle_%d" % (randi() % 2)
+			"SPREY_BOYA": extra = Sfx.pick("spray_rattle")
+			"KALEMLIK": extra = Sfx.pick("pencil_rattle")
+			"TAKIM_CANTASI": extra = Sfx.pick("tool_rattle")
+			"SEKERLIK": extra = Sfx.pick("sugar_rattle")
 			"KUM_SAATI": extra = "sand_hiss"
-			"MASA_SAATI": extra = "bell_ding_%d" % (randi() % 2)
+			"ZEKA_KUPU": extra = Sfx.pick("cube_rattle")
+			"KUMBARA": extra = Sfx.pick("coins")
+			"MASA_SAATI": extra = Sfx.pick("bell_ding")
 			"ZIMBA":
 				if speed > 0.9:
 					extra = "staple_click"
@@ -231,11 +239,16 @@ func on_impact(speed: float, other_mat := "TABLE") -> void:
 					extra = "drill_whirr"
 			"CELIK_TENCERE":
 				if lid_on:
-					extra = "lid_rattle_%d" % (randi() % 2)
+					extra = Sfx.pick("lid_rattle")
 		if extra != "":
 			Sfx.play_at(extra, global_position, db - 2.0, randf_range(0.96, 1.04))
 			_extra_t = 0.18
 	match id:
+		"RESEPSIYON_ZILI":
+			# üstüne ne konarsa konsun çalar
+			if _ring_t <= 0.0 and speed > 0.3:
+				_ring_t = 0.35
+				Sfx.play_at("bell_ding_0", global_position, clampf(db + 3.0, -14.0, 1.0), randf_range(0.99, 1.01))
 		"NOSTALJIK_RADYO":
 			if speed > 0.9 and _radio:
 				if _radio.playing and speed > 1.6:
@@ -269,7 +282,7 @@ func detach_lid(kick := Vector3.ZERO) -> Prop:
 	if _lid_shape:
 		_lid_shape.queue_free()
 		_lid_shape = null
-	Sfx.play_at("lid_clang_%d" % (randi() % 2), xf.origin, -8.0, randf_range(1.0, 1.08))
+	Sfx.play_at(Sfx.pick("lid_clang"), xf.origin, -8.0, randf_range(1.0, 1.08))
 	lid_detached.emit(lid)
 	return lid
 
@@ -323,6 +336,8 @@ func _setup_lid(v: Node3D) -> void:
 func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	if freeze:
 		return
+	if st.get_contact_count() > 0:
+		contact_pos = st.get_contact_local_position(0)
 	match id:
 		"TAHTA_KAMYON":
 			# histerezis: eşik çevresinde sürtünme sürekli değişip titreşim yaratmasın
@@ -482,7 +497,11 @@ func world_top() -> float:
 
 func _physics_process(delta: float) -> void:
 	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
+	if not freeze:
+		age += delta
+		_check_rehit()
 	_last_vel = linear_velocity
+	_last_ang = angular_velocity
 	_ring_t = maxf(0.0, _ring_t - delta)
 	_extra_t = maxf(0.0, _extra_t - delta)
 	if lost:
@@ -501,6 +520,23 @@ func _physics_process(delta: float) -> void:
 			_wheels[i].transform = _wheel_base[i] * Transform3D(Basis(Vector3.BACK, _wheel_angle), Vector3.ZERO)
 	if id == "CAY_BARDAGI" and not _spilled and not freeze and global_basis.y.y < 0.45:
 		_spill()
+
+
+## body_entered yalnızca YENİ temasta gelir. Zaten masada duran eşya devrilip yan yüzüyle çarpınca da ses ve titreşim olsun:
+## hızdaki ani değişim (yerçekimi dışında) ölçülür.
+func _check_rehit() -> void:
+	if sleeping or _impact_cooldown > 0.0 or age < 0.1 or get_contact_count() == 0:
+		return
+	var dv := (linear_velocity - _last_vel).length() + (angular_velocity - _last_ang).length() * local_aabb.size.length() * 0.3
+	if dv < 0.45:
+		return
+	var bodies := get_colliding_bodies()
+	if bodies.is_empty():
+		return
+	_impact_cooldown = 0.12
+	rehit = true
+	impact.emit(self, minf(dv, 3.0), bodies[0])
+	rehit = false
 
 
 ## Yuvarlanma ve kayma sesi: temas varken hız ve dönüşe göre tek bir döngü sesi
@@ -578,7 +614,11 @@ func _on_body_entered(other: Node) -> void:
 	if _impact_cooldown > 0.0:
 		return
 	var other_vel := Vector3.ZERO
-	if other is RigidBody3D:
+	if other is Prop:
+		other_vel = (other as Prop)._last_vel      # çarpışmadan ÖNCEKİ hız: duran bardağa düşen tencere de gerçek hızıyla vurur
+	elif other is RigidBody3D:
+		if other.has_meta("v0"):
+			return      # gülle: çarpışmayı Game._ball_hit bildirir
 		other_vel = (other as RigidBody3D).linear_velocity
 	var speed := (_last_vel - other_vel).length()
 	if speed > 0.25:

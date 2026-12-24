@@ -12,6 +12,8 @@ signal fine_toggled(on: bool)
 signal mission_pressed(index: int)
 signal replay_pressed
 signal home_pressed
+signal finish_pressed
+signal place_changed(env: String, table: String)
 
 const CREAM := Color("#FFFCF5")
 const CREAM_LIP := Color("#E0CCB0")
@@ -45,6 +47,9 @@ var IC_CHECK := String.chr(0xe5ca)
 var IC_PLAY := String.chr(0xe037)
 var IC_WARN := String.chr(0xe002)
 var IC_BOLT := String.chr(0xea0b)
+var IC_HAMMER := String.chr(0xe90e)
+var IC_CLOSE := String.chr(0xe5cd)
+var IC_SWAPH := String.chr(0xe5cc)
 
 var f_black: FontFile
 var f_med: FontFile
@@ -83,6 +88,19 @@ var _perfect_tw: Tween
 var alert_lbl: Label
 var result_badge_lbl: Label
 var again_btn: Button
+var share_btn: Button
+var result_xp: Label
+var level_lbl: Label
+var level_bar: ProgressBar
+var daily_lbl: Label
+var env_btn: Button
+var table_btn: Button
+var aim_ui: Array[Control] = []      # Kır Geç modunda gizlenen nişan/bırakma arayüzü
+var smash_ui: Control
+var smash_lbl: Label
+var _smash := false
+var _last_result := {}
+var _vig: ShaderMaterial
 
 
 func _ready() -> void:
@@ -97,6 +115,7 @@ func _ready() -> void:
 	var vm := ShaderMaterial.new()
 	vm.shader = load("res://shaders/vignette.gdshader")
 	vig.material = vm
+	_vig = vm
 	add_child(vig)
 	_build_menu()
 	_build_play()
@@ -195,7 +214,7 @@ func _build_menu() -> void:
 	ls.border_color = Color("#D23A2C")
 	ls.border_width_bottom = 18
 	logo.add_theme_stylebox_override("panel", ls)
-	logo.position = Vector2(90, 150)
+	logo.position = Vector2(90, 215)
 	logo.rotation_degrees = -4
 	logo.custom_minimum_size = Vector2(620, 0)
 	var lv := VBoxContainer.new()
@@ -209,7 +228,7 @@ func _build_menu() -> void:
 	# rekor rozeti
 	var rec := PanelContainer.new()
 	rec.add_theme_stylebox_override("panel", clay(GOLD, GOLD_LIP, 34, 8, 14))
-	rec.position = Vector2(640, 530)
+	rec.position = Vector2(640, 580)
 	rec.rotation_degrees = 5
 	record_lbl = label("REKOR 0.00 m", 40, INK)
 	rec.add_child(record_lbl)
@@ -220,7 +239,7 @@ func _build_menu() -> void:
 	deck.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	deck.offset_left = 40
 	deck.offset_right = -40
-	deck.offset_top = -860
+	deck.offset_top = -900
 	deck.offset_bottom = -60
 	menu.add_child(deck)
 	var dv := VBoxContainer.new()
@@ -234,7 +253,8 @@ func _build_menu() -> void:
 	dv.add_child(grid)
 	var modes := [["ZAMAN_YARISI", IC_TIMER + "  Zaman Yarışı", ORANGE, ORANGE_LIP], ["SONSUZ", IC_INF + "  Sonsuz Denge", TEAL, TEAL_LIP],
 		["DUELLO", IC_GROUP + "  2 Kişilik", SKY, SKY_LIP], ["GOREV", IC_STAR + "  Görevler", LAVENDER, LAVENDER_LIP],
-		["STRES", IC_BOLT + "  Stres", Color("#F2A20C"), Color("#B06F00")]]
+		["STRES", IC_BOLT + "  Fırtına", Color("#F2A20C"), Color("#B06F00")],
+		["KIR_GEC", IC_HAMMER + "  Kır Geç", CORAL, CORAL_LIP]]
 	for m in modes:
 		var b := clay_button(m[1], m[2], m[3], 38, Vector2(460, 120), Color.WHITE, 36)
 		var id: String = m[0]
@@ -250,8 +270,15 @@ func _build_menu() -> void:
 	dv.add_child(row)
 	var chips := VBoxContainer.new()
 	chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chips.add_child(_chip("Mekân: Mutfak", CREAM, CREAM_LIP))
-	chips.add_child(_chip("Masa: Sıcak Ceviz", CREAM, CREAM_LIP))
+	chips.add_theme_constant_override("separation", 14)
+	env_btn = clay_button("", CREAM, CREAM_LIP, 30, Vector2(0, 76), INK, 30)
+	table_btn = clay_button("", CREAM, CREAM_LIP, 30, Vector2(0, 76), INK, 30)
+	for b in [env_btn, table_btn]:
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
+		chips.add_child(b)
+	env_btn.pressed.connect(func(): _cycle("env"))
+	table_btn.pressed.connect(func(): _cycle("table"))
 	row.add_child(chips)
 	var play := clay_button("OYNA!", CORAL, CORAL_LIP, 72, Vector2(380, 164))
 	play.pressed.connect(func():
@@ -260,6 +287,7 @@ func _build_menu() -> void:
 		else:
 			play_pressed.emit(selected_mode))
 	row.add_child(play)
+	_build_progress()
 	_build_missions()
 	_select_mode("ZAMAN_YARISI")
 
@@ -278,7 +306,71 @@ func _select_mode(id: String) -> void:
 		_open_missions()
 
 
+## Üst şerit: seviye çubuğu + günün hedefi
+func _build_progress() -> void:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", clay(Color(1, 0.99, 0.96, 0.94), CREAM_LIP, 34, 8, 14))
+	card.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	card.offset_left = 40
+	card.offset_right = -40
+	card.offset_top = 36
+	menu.add_child(card)
+	menu.move_child(card, 0)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 24)
+	card.add_child(h)
+	var lv := VBoxContainer.new()
+	lv.custom_minimum_size = Vector2(330, 0)
+	lv.add_theme_constant_override("separation", 6)
+	level_lbl = label("", 30, INK, f_black, HORIZONTAL_ALIGNMENT_LEFT)
+	lv.add_child(level_lbl)
+	level_bar = ProgressBar.new()
+	level_bar.custom_minimum_size = Vector2(0, 18)
+	level_bar.show_percentage = false
+	level_bar.max_value = 1.0
+	level_bar.step = 0.001
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("#E9DCC6")
+	bg.set_corner_radius_all(9)
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = TEAL
+	fg.set_corner_radius_all(9)
+	level_bar.add_theme_stylebox_override("background", bg)
+	level_bar.add_theme_stylebox_override("fill", fg)
+	lv.add_child(level_bar)
+	h.add_child(lv)
+	daily_lbl = label("", 28, INK_SOFT, f_med, HORIZONTAL_ALIGNMENT_LEFT)
+	daily_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	daily_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	h.add_child(daily_lbl)
+
+
+func _cycle(kind: String) -> void:
+	var list := Save.unlocked(kind)
+	var i := list.find(Save.selected(kind))
+	Save.set_v("player", kind, list[(i + 1) % list.size()])
+	refresh_place()
+	place_changed.emit(Save.selected("env"), Save.selected("table"))
+
+
+func refresh_place() -> void:
+	env_btn.text = "Mekân: %s" % Room.ENVS[Save.selected("env")]["name"]
+	table_btn.text = "Masa: %s" % Room.TABLES[Save.selected("table")]["name"]
+	for a in [[env_btn, "env"], [table_btn, "table"]]:
+		if Save.unlocked(a[1]).size() > 1:
+			a[0].text += "  " + IC_SWAPH
+
+
 func refresh_record() -> void:
+	refresh_place()
+	var nu := Save.next_unlock()
+	level_lbl.text = "SEVİYE %d" % Save.level()
+	level_bar.value = Save.level_progress()
+	var d := Save.daily()
+	var fmt: String = "%.2f/%.2f" if d["key"] == "height" else "%d/%d"
+	daily_lbl.text = "%s  %s  %s" % [IC_CHECK if d["done"] else IC_STAR, d["text"], "(tamam)" if d["done"] else "(" + fmt % [d["progress"], d["target"]] + ")"]
+	if not nu.is_empty():
+		daily_lbl.text += "\nSeviye %d ödülü: %s" % [nu[0], nu[3]]
 	record_lbl.text = "REKOR %.2f m" % Save.best("ZAMAN_YARISI")
 
 
@@ -450,6 +542,14 @@ func _build_play() -> void:
 	nv.add_child(label("SIRADAKİ", 26, INK_SOFT, f_black))
 	ncard.add_child(nv)
 	top.add_child(ncard)
+	# çıkış: oyunu bitirmeden menüye dön
+	var close := clay_button(IC_CLOSE, CREAM, CREAM_LIP, 40, Vector2(84, 84), INK_SOFT, 42)
+	close.position = Vector2(36, 300)
+	close.add_theme_font_override("font", f_black)
+	close.pressed.connect(func(): home_pressed.emit())
+	play_hud.add_child(close)
+	aim_ui = [ncard]
+	_build_smash()
 	# destek rozeti
 	support_badge = PanelContainer.new()
 	support_badge.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -550,6 +650,45 @@ func _build_play() -> void:
 	dropb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	dropb.pressed.connect(func(): drop_pressed.emit())
 	bottom.add_child(dropb)
+	aim_ui.append_array([support_badge, bottom, rot_row, pad_card])
+
+
+func _build_smash() -> void:
+	smash_ui = Control.new()
+	_full(smash_ui)
+	play_hud.add_child(smash_ui)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	v.offset_left = 60
+	v.offset_right = -60
+	v.offset_top = -330
+	v.offset_bottom = -90
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 20)
+	smash_lbl = label("Dokun, fırlat, kır!", 46, Color.WHITE, f_black)
+	smash_lbl.add_theme_constant_override("outline_size", 16)
+	smash_lbl.add_theme_color_override("font_outline_color", Color(0.24, 0.15, 0.1))
+	v.add_child(smash_lbl)
+	var end := clay_button("Rahatladım, bitir", TEAL, TEAL_LIP, 44, Vector2(560, 130), Color.WHITE, 50)
+	end.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	end.pressed.connect(func(): finish_pressed.emit())
+	v.add_child(end)
+	smash_ui.add_child(v)
+	smash_ui.visible = false
+
+
+func set_smash(broken: int, toppled: int, wave: int) -> void:
+	lbl_time.text = str(wave)
+	lbl_time.add_theme_color_override("font_color", INK)
+	lbl_height.text = "%d kırık" % broken
+	lbl_best.text = "%d devrilen" % toppled
+	smash_lbl.visible = broken == 0
+
+
+## Kule sallandıkça ekran kenarları koyulaşır, kırmızıya döner
+func set_tension(t: float) -> void:
+	_vig.set_shader_parameter("strength", lerpf(0.5, 0.95, t))
+	_vig.set_shader_parameter("tint", Color(0.22, 0.13, 0.07).lerp(Color(0.5, 0.05, 0.04), t))
 
 
 func _setup_next_world() -> void:
@@ -560,6 +699,16 @@ func _setup_next_world() -> void:
 	e.ambient_light_color = Color(1, 0.97, 0.92)
 	e.ambient_light_energy = 0.8
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
+	# metal ve cam simgelerde siyah çıkmasın: yansıyacak bir gökyüzü
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.95, 0.93, 0.9)
+	sm.sky_horizon_color = Color(1.0, 0.97, 0.92)
+	sm.ground_bottom_color = Color(0.35, 0.28, 0.22)
+	sm.ground_horizon_color = Color(0.7, 0.62, 0.54)
+	sky.sky_material = sm
+	e.sky = sky
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.environment = e
 	next_view.add_child(env)
 	var l := DirectionalLight3D.new()
@@ -593,7 +742,7 @@ func set_next(id: String, live := false) -> void:
 	var vis: Node3D = Catalog.scene(id).instantiate()
 	DMaterials.apply_tree(vis)
 	var aabb := Prop._visual_aabb(vis)
-	var s := 0.24 / maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
+	var s := 0.29 / maxf(aabb.size.length(), 0.01)
 	vis.scale = Vector3.ONE * s
 	vis.position = -aabb.get_center() * s + Vector3(0, 0.06, 0)
 	vis.rotation_degrees.y = -20
@@ -610,7 +759,14 @@ func set_time(t: float) -> void:
 func setup_mode(mode: String, mission: Dictionary) -> void:
 	goal_badge.visible = false
 	alert_badge.visible = false
+	_smash = mode == "KIR_GEC"
+	for c in aim_ui:
+		c.visible = not _smash
+	smash_ui.visible = _smash
 	match mode:
+		"KIR_GEC":
+			lbl_time_cap.text = "DALGA"
+			set_smash(0, 0, 1)
 		"SONSUZ":
 			lbl_time_cap.text = "CAN"
 			set_lives(3)
@@ -635,8 +791,13 @@ func set_alert(text: String, active: bool) -> void:
 
 
 func show_perfect(streak_n: int, bonus: String) -> void:
-	perfect_lbl.text = "MÜKEMMEL!" if streak_n < 2 else "MÜKEMMEL ×%d" % streak_n
-	var col: Color = [GOLD, TEAL, SKY, CORAL][mini(streak_n - 1, 3)]
+	show_toast("MÜKEMMEL!" if streak_n < 2 else "MÜKEMMEL ×%d" % streak_n, bonus, mini(streak_n - 1, 3))
+
+
+func show_toast(title: String, bonus: String, tone: int) -> void:
+	perfect_lbl.text = title
+	perfect_lbl.add_theme_font_size_override("font_size", 92 if title.length() <= 12 else 76)
+	var col: Color = [GOLD, TEAL, SKY, CORAL][clampi(tone, 0, 3)]
 	perfect_lbl.add_theme_color_override("font_color", col)
 	perfect_sub.text = bonus
 	perfect_sub.visible = bonus != ""
@@ -688,6 +849,8 @@ func _badge_style(b: PanelContainer, bg: Color, lip: Color) -> void:
 
 
 func set_height(h: float, best: float) -> void:
+	if _smash:
+		return
 	lbl_height.text = "%.2f m" % h
 	lbl_best.text = "EN İYİ %.2f m" % best
 
@@ -739,6 +902,9 @@ func _build_result() -> void:
 	result_info = label("", 32, INK_SOFT, f_med, HORIZONTAL_ALIGNMENT_LEFT)
 	result_info.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(result_info)
+	result_xp = label("", 32, TEAL_LIP, f_black, HORIZONTAL_ALIGNMENT_LEFT)
+	result_xp.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(result_xp)
 	var frame := PanelContainer.new()
 	var fs := StyleBoxFlat.new()
 	fs.bg_color = Color(0.2, 0.17, 0.15)
@@ -752,7 +918,7 @@ func _build_result() -> void:
 	result_photo = TextureRect.new()
 	result_photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	result_photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	result_photo.custom_minimum_size = Vector2(0, 820)
+	result_photo.custom_minimum_size = Vector2(0, 740)
 	frame.add_child(result_photo)
 	v.add_child(frame)
 	var stamp := label("DENGESİZ · KULE SİMÜLATÖRÜ · " + Time.get_date_string_from_system().replace("-", "."), 24, INK_SOFT, f_black, HORIZONTAL_ALIGNMENT_LEFT)
@@ -761,6 +927,8 @@ func _build_result() -> void:
 	row.add_theme_constant_override("separation", 20)
 	var share := clay_button("Paylaş", INK, Color("#120E0C"), 44, Vector2(390, 130), Color.WHITE)
 	var again := clay_button("Tekrar Oyna", CORAL, CORAL_LIP, 44, Vector2(390, 130), Color.WHITE)
+	share_btn = share
+	share.pressed.connect(_share)
 	again.pressed.connect(func(): replay_pressed.emit())
 	again_btn = again
 	row.add_child(share)
@@ -784,7 +952,28 @@ func rank_for(h: float) -> String:
 	return "Çırak"
 
 
+## Tarayıcıda telefonun paylaşım menüsünü açar; desteklenmiyorsa metni panoya kopyalar
+func _share() -> void:
+	var txt := "DENGESİZ'de sonucum: %s! Sen kaç yaparsın?" % result_height.text
+	if OS.has_feature("web"):
+		var js := "(function(){var t=%s,u=location.href;if(navigator.share){navigator.share({title:'DENGESİZ',text:t,url:u}).catch(function(){});return true}return false})()" % JSON.stringify(txt)
+		if bool(JavaScriptBridge.eval(js, true)):
+			return
+	DisplayServer.clipboard_set(txt)
+	share_btn.text = "Kopyalandı"
+	get_tree().create_timer(1.6).timeout.connect(func(): share_btn.text = "Paylaş")
+
+
 func show_result(r: Dictionary, photo: Texture2D) -> void:
+	var lines := []
+	if r.has("xp"):
+		lines.append("+%d puan · Seviye %d" % [r["xp"], Save.level()])
+	if r.get("daily", false):
+		lines.append(IC_STAR + " Günün hedefi tamam! +%d puan" % Save.DAILY_XP)
+	for u in r.get("unlocked", []):
+		lines.append(IC_CHECK + " Açıldı: " + String(u))
+	result_xp.text = "\n".join(lines)
+	result_xp.visible = not lines.is_empty()
 	menu.visible = false
 	play_hud.visible = false
 	result.visible = true

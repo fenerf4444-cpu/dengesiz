@@ -1,6 +1,8 @@
 # Dengesiz — 3D Fizik Kule Dizme Oyunu (Android, dikey ekran)
 
-Türkiye'nin günlük hayatından 38 eşyayı ve 13 peluş mini bebeği gerçek kütle, sürtünme ve ağırlık merkeziyle üst üste dizdiğin,
+**Oyna:** https://fenerf4444-cpu.github.io/dengesiz/ · **Android APK:** [Sürümler](https://github.com/fenerf4444-cpu/dengesiz/releases)
+
+Türkiye'nin günlük hayatından 51 eşyayı ve 13 peluş mini bebeği gerçek kütle, sürtünme ve ağırlık merkeziyle üst üste dizdiğin,
 camların kırıldığı, seslerin malzemeye göre değiştiği bir kule oyunu.
 
 ## Teknoloji
@@ -11,7 +13,7 @@ camların kırıldığı, seslerin malzemeye göre değiştiği bir kule oyunu.
 | Fizik | Jolt Physics (Godot içinde), 120 Hz adım, bileşik çarpıştırıcılar |
 | Modeller | Blender 5.3 (Python ile kodla üretiliyor) → glTF (.glb) |
 | Dokular | Python (PIL + numpy) ile prosedürel üretim, Türkçe etiketler |
-| Ses | Python ile modal sentez (malzemeye göre darbe, katmanlı kırılma), Godot'da 3D konumlu çalma + oda yankısı |
+| Ses | Gerçek kayıtlardan (CC0) kesilen darbe/kırılma sesleri + sentez döngüler, Godot'da 3D konumlu çalma + oda yankısı |
 | UI | Claymorphism, Rubik + Alfa Slab One + Material Symbols (hepsi açık lisanslı Google Fonts) |
 
 ## Klasörler
@@ -20,18 +22,21 @@ camların kırıldığı, seslerin malzemeye göre değiştiği bir kule oyunu.
 dengesiz/
   tools/                 # varlık üreticiler (tekrar çalıştırılabilir)
     textures.py          # ahşap, fayans, sıva, etiketler, posterler, takvim, plaka...
-    build_models.py      # 34 nesnenin 3D modeli + colliders.json (Blender/bpy)
+    build_models.py      # 64 eşyanın 3D modeli + colliders.json (Blender/bpy)
     blender_lib.py       # torna (lathe), pahlı kutu, ekstrüzyon, malzeme yardımcıları
     sounds.py            # darbe/kırılma/kayma sesleri + müzik döngüsü
+    items3.py            # 3. sürümün 13 eşyası; dokuları textures_items3.py
+    real_sounds.py       # CC0 kayıtlardan oyun seslerini üretir
   game/                  # Godot projesi
     project.godot
     export_presets.cfg   # Android (arm64) dışa aktarma
     scripts/
-      catalog.gd         # 34 nesnenin fizik verisi (kütle, sürtünme, sekme, ses, kırılganlık)
+      catalog.gd         # 64 eşyanın fizik verisi (kütle, sürtünme, sekme, ses, kırılganlık)
       prop.gd            # RigidBody: model + bileşik çarpıştırıcı + temas gölgesi + darbe sinyali
       room.gd            # oda, masa (5 yüzey), dekor, ışıklar, yansıma probu
       game.gd            # nişan, bırakma, yükseklik ölçümü, süre, kamera, kırılma
       shards.gd          # cam/porselen parçaları + çay sıçraması + çay birikintisi
+      fx.gd              # toz, kıvılcım, kırıntı, tüy parçacıkları
       sfx.gd             # ses motoru (hız→şiddet, kütle→perde, masa tok sesi, yankı, müzik gerilimi)
       hud.gd             # lobi, oyun içi HUD, sonuç kartı
       materials.gd       # cam shader'ı, sırlı yüzeyler, saydam bant vb.
@@ -53,10 +58,11 @@ godot --headless --path game --import
 ## Ekran görüntüsü / video almak
 
 ```bash
-# Senaryolar: menu, gameplay, shatter, tall, result, plush, lineup, missions, duel, endless, mresult, stress (resim);
+# Senaryolar: menu, gameplay, shatter, tall, result, plush, lineup, missions, duel, endless, mresult, stress, yeni, smash, darbe, oda (resim);
 # movie, funcs, realmovie (video); modetest (başsız mod testi: godot --headless --path game --fixed-fps 30 -- --shot=modetest)
 # Fizik laboratuvarı (başsız):
 #   --shot=jittertest   her eşya tek başına, kitap altında, klasör üstünde ve kulede durgun kalıyor mu (titreme ölçümü)
+#   --shot=smashtest    Kır Geç dalgaları kendiliğinden yıkılmadan duruyor mu, atışla yıkılıyor mu
 #   --shot=realtest     cam yerde kırılır mı, peluşa düşünce sağlam mı, kapak düşer mi, topaç/kamyon/saat davranışı
 godot --path game --resolution 1080x2340 --fixed-fps 60 -- --shot=gameplay --out=/tmp/gameplay.png
 godot --path game --resolution 540x1170 --fixed-fps 30 --write-movie /tmp/demo.avi -- --shot=movie
@@ -66,6 +72,23 @@ Not: Bulut ortamındaki yazılım GPU'su (llvmpipe), Godot'nun Mobile renderer'�
 Bu yüzden ekran görüntüleri aynı sahne, ışık ve malzemelerle `--rendering-method forward_plus` ile alındı.
 Mobile renderer'da olmayan hiçbir efekt (SSAO, SSR, SDFGI) kullanılmıyor; telefonda görüntü aynı ışık modelini kullanır,
 ama son kontrol gerçek bir telefonda yapılmalı.
+
+## 3. sürüm
+- **13 yeni eşya:** semaver, kumbara, karpuz, tava, matruşka, zekâ küpü, tuğla, kaktüslü saksı, gazoz şişesi, konserve,
+  rafadan yumurta, resepsiyon zili, ekmek. Her birinin kendi kırılması var: kumbaradan para, karpuzdan sulu parça,
+  yumurtadan sarı, saksıdan toprak çıkar; zil üstüne ne konarsa konsun çalar.
+- **Gerçek kayıt sesler:** her malzeme için hafif ve sert katman, dörder çeşit; hız arttıkça katmanlar karışır.
+- **Bırakma tepkisi:** toz, kıvılcım, kırıntı, kamera sarsıntısı, komşu bardakların tıngırdaması ve telefon titreşimi
+  çarpma enerjisinden (½·m·v²) ve iki malzemenin sertliğinden hesaplanır. Eldeki eşya taşınırken sarkaç gibi salınır.
+- **Gerilim:** kule sallanınca kalp atışı, gıcırtı ve ekran kenarının kızarması; son 10 saniyede tik tak; çöküşte ağır çekim;
+  kule kurtulursa "UCUZ ATLATTIN!" ve +2 saniye.
+- **Kır Geç modu:** süre ve can yok; dokunulan yere gülle fırlatıp kırılgan kuleleri yıkma, zincir sayacı.
+- **Seviye ve günün hedefi:** puanla 4 yeni mekân ve 4 yeni masa açılır. Reklam, satın alma ya da ceza yok.
+
+### Ses kaynakları
+Darbe, kırılma ve sürtünme kayıtları CC0 (kamu malı) lisanslıdır:
+https://github.com/lavenderdotpet/CC0-Public-Domain-Sounds derlemesindeki Kenney, rubberduck ve BB & CaptSubtle paketleri.
+Müzik ve bazı döngüler `tools/sounds.py` ile sentezlenir.
 
 ## Gerçekçi fizik ve ses (2. sürüm)
 - **Titreme düzeltmeleri:** masa saati artık rastgele itilmiyor (çarpınca çanları bir kez tınlar); topaç jiroskobu
@@ -84,7 +107,16 @@ ama son kontrol gerçek bir telefonda yapılmalı.
 - **Kusursuz yerleştirme serisi:** bir eşyanın tam ortasına bırakıp sabit kalırsa "MÜKEMMEL ×N";
   Zaman/Stres'te süre ekler, Sonsuz'da her 4 seride +1 can. Titreşim (haptik) geri bildirimi.
 
-## Web (Netlify)
+## Otomatik yayın
+`main` dalına her gönderimde:
+- `.github/workflows/deploy-web.yml` oyunu Web için derler ve `gh-pages` dalına koyar (GitHub Pages).
+  `NETLIFY_AUTH_TOKEN` sırrı tanımlıysa Netlify'a da yayınlar.
+- `.github/workflows/release.yml`, `gh-pages` dalındaki APK'yı Sürümler sayfasına ekler.
+
+Bir kerelik ayar: Settings → Pages → Branch: `gh-pages`, klasör `/ (root)`.
+Netlify için: Settings → Secrets and variables → Actions altına `NETLIFY_AUTH_TOKEN` ekleyin.
+
+## Web (Netlify), elle yayın
 Web sürümü Godot "Web" ön ayarıyla (tek iş parçacıklı, WebGL2 / Compatibility çizici) üretilir:
 ```
 godot --headless --path game --export-release "Web" ../build/web/index.html
@@ -109,7 +141,7 @@ ardından `--export-release` ile AAB/APK alınır.
 
 ## Yapılanlar / sıradakiler
 
-- [x] 34 nesne modeli, gerçek ölçü ve kütlelerle
+- [x] 51 eşya modeli, gerçek ölçü ve kütlelerle
 - [x] Mutfak odası, ceviz masa, ışık/gölge/yansıma, temas gölgeleri
 - [x] Zaman Yarışı akışı: nişan çizgisi, destek kalitesi, bırak, değiştir, döndür, hassas nişan, süre, rekor, sonuç kartı
 - [x] Cam/porselen kırılması (parçalar + çay sıçraması), malzemeye göre sesler
@@ -119,7 +151,7 @@ ardından `--export-release` ile AAB/APK alınır.
       çaydanlıktan buhar çıkar
 - [x] Tetris döndürme (Çevir/Yatır/Yana, 90°), iniş hayaleti, masa haritası ile her köşeye yerleştirme
 - [x] AO pişirme (Cycles -> köşe rengi), pencereden güneş lekesi (ışık maskesi + gölge), hafif alan derinliği
-- [ ] Diğer 4 oda ve 4 masa yüzeyinin görsel cilası (kodu hazır)
+- [x] Diğer 4 oda ve 4 masa seviye atladıkça açılıyor (dekorları mutfağa göre daha sade)
 - [x] Modlar: Zaman Yarışı (60 sn), Sonsuz Denge (3 can), 2 Kişilik Düello (aynı telefonda sırayla, 12 sn/sıra,
       kuleden eşya düşüren kaybeder), Görevler (7 kilitli görev: İlk Adım, Peluş Kulesi, Dört Köşe, Hiç Düşürme,
       Kırılmadan, Ağır Sanayi, Usta İşi); rekorlar ve görevler user://dengesiz.cfg'de saklanır (scripts/save.gd)

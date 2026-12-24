@@ -13,6 +13,7 @@ import bpy  # noqa: E402
 from blender_lib import (reset, clear_scene, mat, srgb, lathe, box, extrude_outline, sphere, torus, cyl,  # noqa: E402
                          export, add_bevel, OUT)
 from plush_models import ALL_PLUSH  # noqa: E402
+from items3 import make as make_items3  # noqa: E402
 
 random.seed(34)
 COLLIDERS = {}
@@ -596,7 +597,7 @@ def BANT_RULOSU(m):
 ALL = [KITAP, CAY_BARDAGI, CAY_TABAGI, CELIK_TENCERE, ZEYTIN_TENEKESI, CAYDANLIK, CAM_KAVANOZ, SEKERLIK, CEZVE, MERDANE, TERLIK,
        NOSTALJIK_RADYO, DENGE_BLOKU, TAHTA_KAMYON, OYUNCAK_ROKET, HARF_KUPU, TAVLA_ZARI, TOPAC, OYUNCAK_ORDEK, BASKET_TOPU, KUCUK_TOP,
        TAKIM_CANTASI, TERAZI_AGIRLIGI, TAS, SPREY_BOYA, SARJLI_MATKAP, INGILIZ_ANAHTARI, MOTOR_YAGI, ARABA_TEKERI,
-       ZIMBA, KLASOR, MASA_SAATI, NAZAR_BONCUGU, KUM_SAATI, KUPA_BARDAK, KALEMLIK, SILGI, BANT_RULOSU] + ALL_PLUSH
+       ZIMBA, KLASOR, MASA_SAATI, NAZAR_BONCUGU, KUM_SAATI, KUPA_BARDAK, KALEMLIK, SILGI, BANT_RULOSU] + make_items3(COLLIDERS, c_box, c_cyl, c_ring) + ALL_PLUSH
 
 
 def main():
